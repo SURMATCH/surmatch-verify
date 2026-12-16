@@ -14,20 +14,16 @@ Save a confirmed task as a template and start the next one from it.
 Needs Rust ([rustup.rs](https://rustup.rs)) and Python 3.
 
 ```sh
-git clone https://github.com/SURMATCH/Surmatch-verify && cd Surmatch-verify
+git clone https://github.com/SURMATCH/surmatch-verify && cd surmatch-verify
 ./install.sh        # builds the `surmatch` CLI and copies checks to ~/.surmatch/checks
 ```
 
 ## Connect your agent
 
-| Agent | Setup | Hard gate |
-|---|---|---|
-| Claude Code | `claude --plugin-dir adapters/claude-code` | Hook blocks edits; `confirm` needs your approval |
-| Gemini CLI | Copy `adapters/gemini/GEMINI.md` into your repo, merge `adapters/gemini/settings.json` into `.gemini/settings.json` | Hook blocks edits |
-| OpenCode | Copy `adapters/opencode/surmatch.js` to `.opencode/plugin/` and `adapters/agents-md/AGENTS.md` to your repo | Plugin blocks edits |
-| Codex / custom | Copy `adapters/agents-md/AGENTS.md` into your repo | Git pre-commit hook |
-| Cursor | Copy `adapters/cursor/surmatch.mdc` to `.cursor/rules/` | Git pre-commit hook |
-| Any agent | `cp adapters/git/pre-commit .git/hooks/` | Refuses commits of non-test files before confirm |
+Step-by-step install and usage for each agent is in [docs/adapters.md](docs/adapters.md):
+[Claude Code](docs/adapters.md#claude-code) · [Gemini CLI](docs/adapters.md#gemini-cli) · [OpenCode](docs/adapters.md#opencode) · [Codex and custom agents](docs/adapters.md#codex-and-custom-agents) · [Cursor](docs/adapters.md#cursor) · [any agent, by hand](docs/adapters.md#any-agent-by-hand).
+
+Quickest start (Claude Code): `claude --plugin-dir adapters/claude-code`, then `/sm-start my-task`.
 
 ## Use
 
@@ -48,3 +44,5 @@ DoD items live in `.surmatch/<task>/dod.md`:
 ```
 
 `surmatch verify --ci` exits non-zero unless every item passed, so it can run in CI. The full protocol the agents follow is in `core/WORKFLOW.md`; a sample template is in `templates/example-api-endpoint/`.
+
+More docs: [workflow](docs/workflow.md) · [templates](docs/templates.md) · [checks](docs/checks.md) · [progress UI](docs/progress-ui.md) · [automation](docs/automation.md).

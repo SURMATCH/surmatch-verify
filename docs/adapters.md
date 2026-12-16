@@ -1,18 +1,105 @@
 # Adapters
 
-Every adapter embeds `core/WORKFLOW.md` verbatim and calls the same `surmatch` binary. Install the binary first with `./install.sh`.
+Every adapter embeds `core/WORKFLOW.md` verbatim and calls the same `surmatch` binary.
 
-| Agent | Install | Hard gate |
-|---|---|---|
-| Claude Code | `claude --plugin-dir adapters/claude-code` (or add it to a marketplace). Provides the `surmatch` skill and the `/sm-start /sm-confirm /sm-verify /sm-save` commands. | The `PreToolUse` hook blocks Edit/Write (exit 2). When the agent runs `surmatch confirm` or `mark --by user`, the hook forces a **user permission prompt**, so the agent cannot confirm for you. |
-| Gemini CLI | Copy `adapters/gemini/GEMINI.md` into the repo and merge `adapters/gemini/settings.json` into `.gemini/settings.json`. | The `BeforeTool` hook blocks writes (exit 2). There is no "ask" prompt for confirm. |
-| OpenCode | Copy `adapters/opencode/surmatch.js` to `.opencode/plugin/`, and `adapters/agents-md/AGENTS.md` to the repo. | The plugin throws on blocked edits. |
-| Codex / custom agents | Copy `adapters/agents-md/AGENTS.md` (or append it to yours). | Use the git pre-commit hook. |
-| Cursor | Copy `adapters/cursor/surmatch.mdc` to `.cursor/rules/`. | Use the git pre-commit hook. |
-| Any agent | `cp adapters/git/pre-commit .git/hooks/` | Refuses commits with non-test files staged before confirm. |
+## Install the CLI first
+
+Needs Rust ([rustup.rs](https://rustup.rs)) and Python 3.
+
+```sh
+git clone https://github.com/SURMATCH/surmatch-verify ~/surmatch-verify
+~/surmatch-verify/install.sh   # installs `surmatch` and copies checks to ~/.surmatch/checks
+export SM=~/surmatch-verify    # used in the commands below
+```
+
+Then run the steps for your agent **from the root of the project you want to work on**.
+
+| Agent | Hard gate |
+|---|---|
+| Claude Code | The `PreToolUse` hook blocks Edit/Write (exit 2). When the agent runs `surmatch confirm` or `mark --by user`, the hook forces a **user permission prompt**, so the agent cannot confirm for you. |
+| Gemini CLI | The `BeforeTool` hook blocks writes (exit 2). There is no "ask" prompt for confirm. |
+| OpenCode | The plugin throws on blocked edits. |
+| Codex / custom agents | Git pre-commit hook. |
+| Cursor | Git pre-commit hook. |
+
+## Claude Code
+
+Install: load the plugin when you start Claude Code.
+
+```sh
+claude --plugin-dir $SM/adapters/claude-code
+```
+
+Use:
+
+- `/sm-start add-health-endpoint` starts a task and the grill-me interview.
+- `/sm-confirm` approves the DoD and tests (you must accept the permission prompt).
+- `/sm-verify` runs every DoD item and asks you to accept the judged ones.
+- `/sm-save api-endpoint` saves the confirmed task as a template.
+- `/surmatch-band` shows or hides the progress band above the prompt.
+
+## Gemini CLI
+
+Install:
+
+```sh
+cp $SM/adapters/gemini/GEMINI.md .          # or append it to your GEMINI.md
+mkdir -p .gemini
+cp $SM/adapters/gemini/settings.json .gemini/settings.json   # or merge its "hooks" key into yours
+```
+
+Use: ask "Start a surmatch task called add-health-endpoint". The agent runs `surmatch init`, interviews you, then walks the stages. Say "confirm" when the DoD and tests look right, and the agent runs `surmatch confirm`.
+
+## OpenCode
+
+Install:
+
+```sh
+mkdir -p .opencode/plugin
+cp $SM/adapters/opencode/surmatch.js .opencode/plugin/
+cp $SM/adapters/agents-md/AGENTS.md .       # or append it to your AGENTS.md
+```
+
+Use: same as Gemini CLI. Progress shows as a toast after each tool call (`SURMATCH_BAND=off` turns it off).
+
+## Codex and custom agents
+
+Install:
+
+```sh
+cp $SM/adapters/agents-md/AGENTS.md .       # or append it to your AGENTS.md
+cp $SM/adapters/git/pre-commit .git/hooks/ && chmod +x .git/hooks/pre-commit
+```
+
+Use: ask "Start a surmatch task called add-health-endpoint". These agents have no edit hook, so the pre-commit hook is the gate: it refuses commits of non-test files until you run `surmatch confirm`.
+
+## Cursor
+
+Install:
+
+```sh
+mkdir -p .cursor/rules
+cp $SM/adapters/cursor/surmatch.mdc .cursor/rules/
+cp $SM/adapters/git/pre-commit .git/hooks/ && chmod +x .git/hooks/pre-commit
+```
+
+Use: in Agent mode, ask "Start a surmatch task called add-health-endpoint". The rule loads the workflow, and the pre-commit hook enforces the gate.
+
+## Any agent, by hand
+
+You can drive the workflow yourself from a terminal with any agent, or none:
+
+```sh
+surmatch init add-health-endpoint     # stage 1: define the DoD in .surmatch/<task>/dod.md
+surmatch advance                      # stage 2: write tests
+surmatch confirm                      # you approve, then implement
+surmatch verify                       # run every DoD item
+surmatch status                       # where am I?
+```
 
 For progress UIs (the band above the prompt, toasts, `surmatch watch`), see [progress-ui.md](progress-ui.md).
 
-Limits that apply to every adapter:
+## Limits
+
 - Hooks gate file-edit tools. An agent that writes files through shell commands (`echo > file`) gets past the edit hook, but the pre-commit hook still catches it at commit time.
 - Only Claude Code can force a human prompt when the agent runs `confirm`. For other agents, the "only the user confirms" rule is enforced by instruction alone.

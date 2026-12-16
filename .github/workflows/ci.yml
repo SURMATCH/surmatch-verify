@@ -5,7 +5,9 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: cli } }
     steps:
-      - uses: actions/checkout@v4
+      # anonymous clone: the org's Actions token is refused on checkout, and the repo is public
+      - run: git clone -q https://github.com/${{ github.repository }} . && git checkout -q ${{ github.sha }}
+        working-directory: .
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "rustfmt, clippy" }
       - run: cargo fmt --check
@@ -14,7 +16,9 @@ jobs:
   python:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # anonymous clone: the org's Actions token is refused on checkout, and the repo is public
+      - run: git clone -q https://github.com/${{ github.repository }} . && git checkout -q ${{ github.sha }}
+        working-directory: .
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: python3 -m py_compile checks/*.py
