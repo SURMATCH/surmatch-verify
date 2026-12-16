@@ -16,7 +16,7 @@ Then run the steps for your agent **from the root of the project you want to wor
 
 | Agent | Hard gate |
 |---|---|
-| Claude Code | The `PreToolUse` hook blocks Edit/Write (exit 2). When the agent runs `surmatch confirm` or `mark --by user`, the hook forces a **user permission prompt**, so the agent cannot confirm for you. |
+| Claude Code (CLI or desktop app Code tab) | The `PreToolUse` hook blocks Edit/Write (exit 2). When the agent runs `surmatch confirm` or `mark --by user`, the hook forces a **user permission prompt**, so the agent cannot confirm for you. |
 | Gemini CLI | The `BeforeTool` hook blocks writes (exit 2). There is no "ask" prompt for confirm. |
 | OpenCode | The plugin throws on blocked edits. |
 | Codex / custom agents | Git pre-commit hook. |
@@ -40,6 +40,23 @@ Use:
 - `/sm-verify` runs every DoD item and asks you to accept the judged ones.
 - `/sm-save api-endpoint` saves the confirmed task as a template.
 - `/surmatch-band` shows or hides the progress band above the prompt.
+
+## Claude desktop app
+
+Use the **Code** tab. It runs Claude Code, so the plugin, its hooks, the `/sm-*` commands and the bundled CLI all work there.
+
+1. Open the **Code** tab and start a session in your project folder. Use a local or SSH session: plugins do not load in WSL, and user-scope plugins do not carry into cloud sessions.
+2. In the prompt box, type `/plugin marketplace add SURMATCH/surmatch-verify`.
+3. Click **+** next to the prompt box, choose **Add plugins**, and install **surmatch-verify**. You can also type `/plugin install surmatch-verify@surmatch`.
+4. Use it the same way as in Claude Code: `/sm-start add-health-endpoint`, then `/sm-confirm`, `/sm-verify` and `/sm-save`.
+
+### Cowork
+
+1. Open **Customize** → **Plugins** → **Add marketplace**, and enter `SURMATCH/surmatch-verify`.
+2. Install **surmatch-verify** from the marketplace.
+3. In a Cowork task, type `/sm-start add-health-endpoint`, or say "Start a surmatch task called add-health-endpoint".
+
+Cowork loads the skill, commands and hooks. The progress band is a Claude Code feature and does not show in Cowork. The **Chat** tab ignores hooks, so it has no edit gate there: use the Code tab or Cowork.
 
 ## Gemini CLI
 

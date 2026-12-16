@@ -3,6 +3,8 @@ name: surmatch
 description: DoD-first 4-stage workflow (define → tests → implement → verify) with a grill-me interview. Use at the start of ANY task, feature, fix or project, and whenever the user says surmatch, DoD, definition of done, or "grill me".
 ---
 
+If the `surmatch` command is not found, run `"${CLAUDE_PLUGIN_ROOT}/scripts/surmatch"` instead (the CLI bundled with this plugin).
+
 # Surmatch Verify workflow
 
 Every task, in any mode, goes through four stages. The `surmatch` CLI holds the state and hard-gates edits, so never skip a stage.

@@ -21,7 +21,7 @@ git clone https://github.com/SURMATCH/surmatch-verify && cd surmatch-verify
 ## Connect your agent
 
 Step-by-step install and usage for each agent is in [docs/adapters.md](docs/adapters.md):
-[Claude Code](docs/adapters.md#claude-code) · [Gemini CLI](docs/adapters.md#gemini-cli) · [OpenCode](docs/adapters.md#opencode) · [Codex and custom agents](docs/adapters.md#codex-and-custom-agents) · [Cursor](docs/adapters.md#cursor) · [any agent, by hand](docs/adapters.md#any-agent-by-hand).
+[Claude Code](docs/adapters.md#claude-code) · [Claude desktop app](docs/adapters.md#claude-desktop-app) · [Gemini CLI](docs/adapters.md#gemini-cli) · [OpenCode](docs/adapters.md#opencode) · [Codex and custom agents](docs/adapters.md#codex-and-custom-agents) · [Cursor](docs/adapters.md#cursor) · [any agent, by hand](docs/adapters.md#any-agent-by-hand).
 
 Quickest start (Claude Code), no other install needed because the plugin bundles the CLI:
 

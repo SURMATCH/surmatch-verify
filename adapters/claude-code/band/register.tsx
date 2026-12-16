@@ -18,7 +18,7 @@ const ITEM = {
 } as const
 
 // The plugin's bin/ is only on the Bash tool's PATH, so when `surmatch` is not installed, run the bundled wrapper.
-const BUNDLED = new URL('../bin/surmatch', (import.meta as unknown as { url: string }).url).pathname
+const BUNDLED = new URL('../scripts/surmatch', (import.meta as unknown as { url: string }).url).pathname
 function sm($: EngineInterface, argv: string[]) {
   return $.process.run(['surmatch', ...argv]).catch(() => $.process.run(['sh', BUNDLED, ...argv])).catch(() => undefined)
 }

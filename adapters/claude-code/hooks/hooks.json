@@ -6,7 +6,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/surmatch\" gate --stdin"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/surmatch\" gate --stdin"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"${CLAUDE_ENV_FILE:-}\" ] && echo \"export PATH=\\\"${CLAUDE_PLUGIN_ROOT}/scripts:\\$PATH\\\"\" >> \"$CLAUDE_ENV_FILE\" || true"
           }
         ]
       }
