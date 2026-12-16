@@ -18,7 +18,23 @@ Every task, in any mode, goes through four stages. The `surmatch` CLI holds the 
 
 ## Stage 1: define (grill the user)
 
-Start with `surmatch init <task>` or `surmatch init <task> --from <template>`. Run `surmatch templates` first and offer a matching template.
+Start with `surmatch init <task>` or `surmatch init <task> --from <template>`. Run `surmatch templates` first and offer a matching template. Starter templates exist for each task type below (`bug-fix`, `refactor`, `performance`, `ui-feature`, `docs`, `research`).
+
+**Name the task type and size first**, and say them in your first message so the user can correct them. They decide how hard to grill and what counts as proof:
+
+| Type | The DoD must include |
+|---|---|
+| Feature | Tests for the new behavior and its edge cases, plus the existing suite (no regressions) |
+| Bug fix | A test that reproduces the bug and fails now, plus the existing suite |
+| Refactor | The existing tests, unchanged, still pass; public API and behavior unchanged |
+| Performance | A baseline measured now, a target number, and the same measurement after |
+| UI | Behavior tests at the target viewports, plus `[judge]` on look and copy with screenshots |
+| Data or ML | A fixed eval set, metric thresholds, and no leak between train and eval data |
+| Infra or deploy | A dry run or plan output, a rollback step, and a check in staging before production |
+| Docs | The prebuilt doc checks (spacing, template, links), plus `[judge]` on accuracy |
+| Research | No code: a report whose claims cite sources, judged with `[judge]` and accepted by the user |
+
+Size sets the depth. **Small** (a typo, a one-line fix, a config value): ask only what you cannot see in the code, often one question, and keep the DoD to 1–3 items. **Medium** (a feature or fix in a few files): the full checklist below. **Large** (new app, migration, cross-team change): the full checklist, and split it into several tasks when one DoD would pass 8 items.
 
 **Survey the project before the first question.** Read what already answers background questions: CI workflows (`.github/workflows/`, `.gitlab-ci.yml` and similar), build and test scripts (`package.json`, `Makefile`, `pyproject.toml`, `Cargo.toml`), linters and formatters, existing tests, `README`, and agent instructions (`CLAUDE.md`, `AGENTS.md`). Open the interview with a short summary of what you found, so the user only corrects it instead of explaining it from scratch. If the folder is empty or new, say so and ask the background questions instead.
 
@@ -71,16 +87,24 @@ Record the background answers in `context.md` under `## Background` (CI, convent
 
 ## Stage 2: tests (what done looks like)
 
-Write the tests or checks that the `[auto]` commands run. They should **fail now**, before implementation. Show the user the DoD and tests, then ask: "Is this what done means?" Only the user confirms (`surmatch confirm`). Never confirm on their behalf. After confirming, offer `surmatch save-template <name>` so the next similar task starts here.
+Write the tests or checks that the `[auto]` commands run. They must **fail now**, before implementation: `surmatch confirm` runs every `[auto]` item and refuses if one already passes. A check that is meant to pass already (a build or a regression suite) needs the user's explicit `--allow-passing D1,D3`. Also write the plan in `.surmatch/<task>/plan.md`: 2–6 milestones in build order, one line each, with the DoD items each one moves forward. Small tasks need at most one milestone.
+
+```
+- [ ] M1 Storage layer and its tests pass (D2, D3)
+- [ ] M2 Add and delete entries in the UI (D4)
+- [ ] M3 Monthly summary card (D4, D5)
+```
+
+Show the user the DoD, the tests and the plan, then ask: "Is this what done means?" Only the user confirms (`surmatch confirm`). Never confirm on their behalf. After confirming, offer `surmatch save-template <name>` so the next similar task starts here.
 
 ## Stage 3: implement
 
-Build the smallest change that satisfies the DoD. Do not change the DoD silently. If it turns out to be wrong, tell the user, edit `dod.md`, and get their agreement first.
+Work through `plan.md` in order and tick each milestone (`- [x]`) as soon as its linked items pass, so the status bar shows real progress. If the plan changes, edit it and tell the user: the plan is not locked, the DoD is. Build the smallest change that satisfies the DoD. `confirm` locked the DoD, the task's `scripts/` and every test file: if any of them changes, `surmatch verify` fails. Adding new tests is fine. If the DoD or a test turns out to be wrong, tell the user why, make the change, and have them run `surmatch confirm` again to re-lock. Never weaken a test to make it pass.
 
 ## Stage 4: verify
 
 Run `surmatch verify`. It runs every `[auto]` item.
-- For each `[judge]` item, record your verdict with evidence: `surmatch mark D2 pass --evidence "..."`. Then ask the user to accept it (`--by user`). If you cannot decide, say so and let the user decide.
+- For each `[judge]` item, record your verdict with evidence the user can check: a file path, a screenshot, a command and its output, or a cited source. "Looks good" is not evidence. `surmatch mark D2 pass --evidence "..."`. Then ask the user to accept it (`--by user`). If you cannot decide, say so and let the user decide.
 - `[manual]` items: ask the user, who runs `surmatch mark D3 pass --by user`.
 - Report the final `surmatch verify` output. The task is done only when it exits 0.
 

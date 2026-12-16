@@ -103,6 +103,8 @@ export const register: Register = on => {
     }
     const open = await read($, details)
     const c = s.counts
+    // The milestone being worked on: the first one not ticked yet.
+    const now = s.milestones?.find(m => !m.done)
 
     const row = (
       <Box key="row" flexDirection="row" alignItems="center" gap={2} width={width}>
@@ -112,6 +114,12 @@ export const register: Register = on => {
         <Text bold>
           {s.stage_num}/4 {s.stage}
         </Text>
+        {s.plan?.total > 0 && (
+          <Text color={s.plan.done === s.plan.total ? 'success' : 'suggestion'} wrap="truncate-end">
+            ◆ {s.plan.done}/{s.plan.total}
+            {now ? ` ${now.id} ${now.desc}` : ''}
+          </Text>
+        )}
         {c.total > 0 && (
           <Text color={c.pass === c.total ? 'success' : undefined}>
             ✓ {c.pass}/{c.total}
@@ -134,6 +142,15 @@ export const register: Register = on => {
 
     const body = open ? (
       <Box key="details" flexDirection="column" width={width}>
+        {(s.milestones ?? []).map(m => (
+          <Box key={m.id} flexDirection="row" gap={1}>
+            <Text color={m.done ? 'success' : m === now ? 'suggestion' : undefined}>{m.done ? '◆' : '◇'}</Text>
+            <Text wrap="truncate-end">
+              {m.id} {m.desc}
+              {m.items.length > 0 ? ` (${m.items.join(', ')})` : ''}
+            </Text>
+          </Box>
+        ))}
         {s.items.map(i => {
           const [mark, color] = ITEM[i.status]
           const canAccept = i.status === 'awaiting_user' || (i.kind === 'manual' && i.status === 'pending' && s.stage_num >= 3)

@@ -8,6 +8,16 @@ use std::process::Command;
 
 pub const STAGES: [&str; 5] = ["define", "tests", "implement", "verify", "done"];
 const TEST_DIRS: [&str; 4] = ["tests", "test", "spec", "__tests__"];
+/// Dependency and build folders never hold the project's own tests.
+const SKIP_DIRS: [&str; 7] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "venv",
+    "vendor",
+    "__pycache__",
+];
 
 pub struct Ctx {
     pub cwd: PathBuf,
@@ -161,6 +171,14 @@ pub fn parse_dod(text: &str) -> Dod {
             "## Task is empty or still has TODO — task description is not clear yet".into(),
         );
     }
+    for i in &items {
+        if i.desc.contains("TODO") || i.cmd.as_deref().is_some_and(|c| c.contains("TODO")) {
+            errors.push(format!(
+                "{}: still has TODO — fill it in for this task",
+                i.id
+            ));
+        }
+    }
     if items.is_empty() && errors.len() <= 1 {
         errors.push("no DoD items".into());
     }
@@ -172,6 +190,42 @@ pub fn parse_dod(text: &str) -> Dod {
 }
 
 // ---------- repo state ----------
+
+/// Plan milestones from plan.md, one per line: `- [ ] M1 what (D1, D2)`. `[x]` marks it done;
+/// the trailing (D…) list links the DoD items it moves forward. Other lines are free notes.
+pub fn parse_plan(text: &str) -> Vec<Value> {
+    let is_id = |s: &str, p: char| {
+        s.len() > 1 && s.starts_with(p) && s[1..].bytes().all(|b| b.is_ascii_digit())
+    };
+    text.lines()
+        .filter_map(|l| {
+            let (mark, rest) = l.trim_start().strip_prefix("- [")?.split_once("] ")?;
+            let done = matches!(mark, "x" | "X");
+            if mark != " " && !done {
+                return None;
+            }
+            let (id, desc) = rest.trim().split_once(' ')?;
+            if !is_id(id, 'M') {
+                return None;
+            }
+            let mut desc = desc.trim().to_string();
+            let mut items: Vec<String> = vec![];
+            if let Some(open) = desc.rfind('(')
+                && desc.ends_with(')')
+            {
+                let ids: Vec<String> = desc[open + 1..desc.len() - 1]
+                    .split(',')
+                    .map(|x| x.trim().to_string())
+                    .collect();
+                if ids.iter().all(|x| is_id(x, 'D')) {
+                    items = ids;
+                    desc = desc[..open].trim_end().to_string();
+                }
+            }
+            Some(json!({"id": id, "desc": desc, "done": done, "items": items}))
+        })
+        .collect()
+}
 
 fn find_root(cwd: &Path) -> Option<PathBuf> {
     cwd.ancestors()
@@ -260,7 +314,7 @@ pub fn run(args: &[String], ctx: &Ctx) -> Out {
         Some("init") => init(ctx, a.get(1).copied(), opt("--from"), flag("--auto")),
         Some("status") => status(ctx, flag("--json"), flag("--line")),
         Some("advance") => advance(ctx),
-        Some("confirm") => confirm(ctx, flag("--auto")),
+        Some("confirm") => confirm(ctx, flag("--auto"), opt("--allow-passing")),
         Some("gate") => return gate(ctx, &a[1..]),
         Some("verify") => return verify(ctx, flag("--ci")),
         Some("mark") => mark(
@@ -291,7 +345,7 @@ pub const USAGE: &str = "usage: surmatch <command>
   status [--json | --line]                   show stage, DoD items and blockers
   watch                                      live one-line progress (for a split pane)
   advance                                    stage 1 → 2 once the DoD is complete
-  confirm [--auto]                           user confirms DoD + tests → implement
+  confirm [--auto] [--allow-passing D1,D2]   user confirms DoD + tests → implement (again later: re-lock)
   gate [path | --stdin | --staged]           exit non-zero if editing is not allowed yet
   verify [--ci]                              run [auto] items, report all (exit 1 unless done)
   mark <id> pass|fail [--by agent|user] [--evidence text]
@@ -320,6 +374,11 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
     } else {
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::write(dir.join("dod.md"), dod_skeleton(name)).map_err(|e| e.to_string())?;
+        fs::write(
+            dir.join("plan.md"),
+            format!("# Plan: {name}\n\nOne milestone per line, ticked [x] as it finishes, with the DoD items it moves forward:\n<!-- - [ ] M1 what gets built (D1, D2) -->\n"),
+        )
+        .map_err(|e| e.to_string())?;
         fs::write(
             dir.join("context.md"),
             format!(
@@ -373,6 +432,8 @@ fn summary(t: &Task) -> Result<Value, String> {
         })
         .collect();
     let count = |s: &str| items.iter().filter(|i| i["status"] == s).count();
+    let milestones = parse_plan(&fs::read_to_string(t.dir.join("plan.md")).unwrap_or_default());
+    let done = milestones.iter().filter(|m| m["done"] == true).count();
     Ok(json!({
         "active": true,
         "task": t.state["task"],
@@ -382,6 +443,8 @@ fn summary(t: &Task) -> Result<Value, String> {
         "counts": {"total": items.len(), "pass": count("pass"), "fail": count("fail"),
                    "awaiting_user": count("awaiting_user"), "pending": count("pending")},
         "items": items,
+        "plan": {"total": milestones.len(), "done": done},
+        "milestones": milestones,
         "blockers": d.errors,
         "next": NEXT[t.stage_idx()],
     }))
@@ -411,6 +474,10 @@ fn status(ctx: &Ctx, json_out: bool, line: bool) -> Result<String, String> {
             c["pass"],
             c["total"]
         );
+        let p = &v["plan"];
+        if p["total"] != 0 {
+            s += &format!(" · ◆ {}/{} milestones", p["done"], p["total"]);
+        }
         if c["fail"] != 0 {
             s += &format!(" · {} fail", c["fail"]);
         }
@@ -432,6 +499,14 @@ fn status(ctx: &Ctx, json_out: bool, line: bool) -> Result<String, String> {
         v["stage_num"],
         if t.auto() { "  [auto mode]" } else { "" }
     );
+    for m in v["milestones"].as_array().into_iter().flatten() {
+        s += &format!(
+            "  {} {} {}\n",
+            if m["done"] == true { "◆" } else { "◇" },
+            m["id"].as_str().unwrap_or(""),
+            m["desc"].as_str().unwrap_or("")
+        );
+    }
     for i in v["items"].as_array().into_iter().flatten() {
         s += &format!(
             "  {} [{}] {} — {}\n",
@@ -477,9 +552,10 @@ fn advance(ctx: &Ctx) -> Result<String, String> {
     Ok("stage 2 (tests): write the tests/checks that prove each DoD item. Only test files and .surmatch/ are editable.\n".into())
 }
 
-fn confirm(ctx: &Ctx, auto: bool) -> Result<String, String> {
+fn confirm(ctx: &Ctx, auto: bool, allow: Option<String>) -> Result<String, String> {
     let mut t = Task::require(&ctx.cwd)?;
-    if t.stage() != "tests" {
+    let relock = t.stage_idx() >= 2;
+    if t.stage() != "tests" && !relock {
         return Err(format!(
             "confirm needs stage 'tests' (stage is {}) — run `surmatch advance` first",
             t.stage()
@@ -493,10 +569,118 @@ fn confirm(ctx: &Ctx, auto: bool) -> Result<String, String> {
     if t.auto() && d.items.iter().any(|i| i.kind == "manual") {
         return Err("auto mode cannot have [manual] items — nobody can check them".into());
     }
+    if !relock {
+        // Red first: a check that already passes proves nothing about the new work.
+        let allow: Vec<&str> = allow
+            .as_deref()
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .collect();
+        let mut passing = vec![];
+        for i in &d.items {
+            if let Some(cmd) = &i.cmd
+                && run_check(&t.root, cmd)?.0 == 0
+                && !allow.contains(&i.id.as_str())
+            {
+                passing.push(i.id.clone());
+            }
+        }
+        if !passing.is_empty() {
+            return Err(format!(
+                "these [auto] items already pass before implementation: {0}. A check that passes now cannot show the new work is done: make it fail first. If it is a build or regression check meant to pass already, confirm with --allow-passing {0}",
+                passing.join(",")
+            ));
+        }
+        t.state["allowed_passing"] =
+            json!(allow.iter().filter(|a| !a.is_empty()).collect::<Vec<_>>());
+    }
     t.state["stage"] = json!("implement");
     t.state["confirmed_by"] = json!(if auto { "agent-auto" } else { "user" });
+    t.state["locked"] = lock_map(&t);
     t.save()?;
-    Ok("confirmed. Stage 3 (implement) — edits are open.\n".into())
+    Ok(if relock {
+        "re-confirmed: the DoD, task scripts and tests are locked again in their current form.\n"
+            .into()
+    } else {
+        "confirmed. Stage 3 (implement) — edits are open. The DoD, task scripts and tests are locked: changing them fails verify until the user re-confirms.\n".into()
+    })
+}
+
+/// FNV-1a 64: cheap tamper evidence for locked files, not a security boundary.
+fn fingerprint(p: &Path) -> Option<String> {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in fs::read(p).ok()? {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(format!("{h:016x}"))
+}
+
+fn walk(root: &Path, dir: &Path, keep: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if p.is_dir() {
+            if !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) {
+                walk(root, &p, keep, out);
+            }
+        } else if let Ok(rel) = p.strip_prefix(root)
+            && keep(rel)
+        {
+            out.push(rel.to_path_buf());
+        }
+    }
+}
+
+/// What confirm locks: dod.md, the task's scripts/, and every test file in the project.
+fn lock_map(t: &Task) -> Value {
+    let mut files = vec![];
+    walk(&t.root, &t.root, &|rel| is_test_path(rel), &mut files);
+    walk(&t.root, &t.dir.join("scripts"), &|_| true, &mut files);
+    if let Ok(dod) = t.dir.join("dod.md").strip_prefix(&t.root) {
+        files.push(dod.to_path_buf());
+    }
+    let mut m = serde_json::Map::new();
+    for f in files {
+        if f.components().any(|c| c.as_os_str() == "__pycache__") {
+            continue;
+        }
+        if let Some(h) = fingerprint(&t.root.join(&f)) {
+            m.insert(f.to_string_lossy().replace('\\', "/"), json!(h));
+        }
+    }
+    Value::Object(m)
+}
+
+/// Locked files that changed or vanished since confirm. New test files are fine.
+fn tampered(t: &Task) -> Vec<String> {
+    let Some(locked) = t.state["locked"].as_object() else {
+        return vec![]; // confirmed before locking existed
+    };
+    let mut bad: Vec<String> = locked
+        .iter()
+        .filter(|(f, h)| fingerprint(&t.root.join(f)).as_deref() != h.as_str())
+        .map(|(f, _)| f.clone())
+        .collect();
+    bad.sort();
+    bad
+}
+
+fn run_check(root: &Path, cmd: &str) -> Result<(i32, String), String> {
+    let o = Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .current_dir(root)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let mut tail =
+        String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    if tail.len() > 400 {
+        tail = tail[tail.ceil_char_boundary(tail.len() - 400)..].to_string();
+    }
+    Ok((o.status.code().unwrap_or(-1), tail.trim().to_string()))
 }
 
 fn is_test_path(rel: &Path) -> bool {
@@ -613,24 +797,20 @@ fn verify(ctx: &Ctx, ci: bool) -> Out {
                 t.stage()
             ));
         }
+        let changed = tampered(&t);
+        if !changed.is_empty() {
+            return Err(format!(
+                "changed since the user confirmed: {}. The DoD, task scripts and tests are locked so the goal cannot move. Restore them, or show the user the change and have them run `surmatch confirm` to re-lock",
+                changed.join(", ")
+            ));
+        }
         check_dod(&t)?;
         let d = t.dod()?;
         let mut lines = Vec::new();
         for i in &d.items {
             if let Some(cmd) = &i.cmd {
-                let o = Command::new("sh")
-                    .arg("-c")
-                    .arg(cmd)
-                    .current_dir(&t.root)
-                    .output()
-                    .map_err(|e| e.to_string())?;
-                let mut tail = String::from_utf8_lossy(&o.stdout).to_string()
-                    + &String::from_utf8_lossy(&o.stderr);
-                if tail.len() > 400 {
-                    tail = tail[tail.ceil_char_boundary(tail.len() - 400)..].to_string();
-                }
-                let code = o.status.code().unwrap_or(-1);
-                t.state["results"][&i.id] = json!({"status": if code == 0 {"pass"} else {"fail"}, "by": "auto", "evidence": format!("exit {code}: {}", tail.trim())});
+                let (code, tail) = run_check(&t.root, cmd)?;
+                t.state["results"][&i.id] = json!({"status": if code == 0 {"pass"} else {"fail"}, "by": "auto", "evidence": format!("exit {code}: {tail}")});
             }
         }
         let mut all = true;

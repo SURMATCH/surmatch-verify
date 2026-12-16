@@ -19,4 +19,10 @@ fi
 mkdir -p "${SURMATCH_HOME:-$HOME/.surmatch}/checks"
 cp checks/check_*.py "${SURMATCH_HOME:-$HOME/.surmatch}/checks/"
 echo "checks: ${SURMATCH_HOME:-$HOME/.surmatch}/checks"
+# Starter templates: never overwrite one the user already has.
+for t in templates/*/; do
+  d="${SURMATCH_HOME:-$HOME/.surmatch}/templates/$(basename "$t")"
+  [ -e "$d" ] || { mkdir -p "$d" && cp -R "$t". "$d/"; }
+done
+echo "templates: ${SURMATCH_HOME:-$HOME/.surmatch}/templates"
 echo "agent setup: see docs/adapters.md"
