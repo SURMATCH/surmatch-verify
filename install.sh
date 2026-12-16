@@ -4,11 +4,12 @@ set -eu
 cd "$(dirname "$0")"
 os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m)
 case "$arch" in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; esac
-prebuilt="adapters/claude-code/dist/surmatch-$os-$arch"
+ext=""; case "$os" in mingw*|msys*|cygwin*) os=windows; ext=.exe ;; esac
+prebuilt="adapters/claude-code/dist/surmatch-$os-$arch$ext"
 if [ -f "$prebuilt" ]; then
   dest="${SURMATCH_BIN:-$HOME/.local/bin}"
-  mkdir -p "$dest" && cp "$prebuilt" "$dest/surmatch" && chmod +x "$dest/surmatch"
-  echo "installed: $dest/surmatch"
+  mkdir -p "$dest" && cp "$prebuilt" "$dest/surmatch$ext" && chmod +x "$dest/surmatch$ext"
+  echo "installed: $dest/surmatch$ext"
   case ":$PATH:" in *":$dest:"*) ;; *) echo "add $dest to your PATH" ;; esac
 else
   cargo install --path cli --locked

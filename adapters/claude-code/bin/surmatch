@@ -3,7 +3,8 @@
 here=$(cd "$(dirname "$0")" && pwd)
 os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m)
 case "$arch" in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; esac
-bin="$here/../dist/surmatch-$os-$arch"
+ext=""; case "$os" in mingw*|msys*|cygwin*) os=windows; ext=.exe ;; esac
+bin="$here/../dist/surmatch-$os-$arch$ext"
 if [ -f "$bin" ]; then
   [ -x "$bin" ] || chmod +x "$bin" 2>/dev/null
   exec "$bin" "$@"

@@ -11,7 +11,7 @@ Save a confirmed task as a template and start the next one from it.
 
 ## Install
 
-Prebuilt binaries ship for Linux and macOS (x64, arm64). Other platforms build from source with Rust ([rustup.rs](https://rustup.rs)). The prebuilt checks need Python 3.
+Prebuilt binaries ship for Linux (x64, arm64), macOS (x64, arm64) and Windows (x64, run `install.sh` from Git Bash). Other platforms build from source with Rust ([rustup.rs](https://rustup.rs)). The prebuilt checks need Python 3.
 
 ```sh
 git clone https://github.com/SURMATCH/surmatch-verify && cd surmatch-verify
