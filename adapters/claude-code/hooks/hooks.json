@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"${CLAUDE_ENV_FILE:-}\" ] && echo \"export PATH=\\\"${CLAUDE_PLUGIN_ROOT}/scripts:\\$PATH\\\"\" >> \"$CLAUDE_ENV_FILE\" || true"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start.sh\""
           }
         ]
       }

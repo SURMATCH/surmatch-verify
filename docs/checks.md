@@ -1,6 +1,6 @@
 # Prebuilt checks
 
-Python stdlib scripts that DoD `[auto]` items can call. `./install.sh` copies them to `~/.surmatch/checks/`. Each one exits 0 on pass, 1 on fail and 2 on bad usage.
+Python stdlib scripts that DoD `[auto]` items can call. `./install.sh` copies them to `~/.surmatch/checks/`, and the Claude Code plugin installs them there at the start of each session. Each one exits 0 on pass, 1 on fail and 2 on bad usage.
 
 ## Unit test coverage
 

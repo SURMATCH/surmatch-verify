@@ -14,6 +14,6 @@ export type Snapshot = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'surmatch-verify': { snap: Snapshot | null; hidden: boolean; details: boolean }
+    'surmatch-verify': { snap: Snapshot | null; hidden: boolean; details: boolean; collapsed: boolean }
   }
 }

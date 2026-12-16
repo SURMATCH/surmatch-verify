@@ -4,10 +4,12 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Snapshot } from '../types'
 
 // Progress band above the prompt: stage, DoD counts, and the user's own buttons (Confirm, Accept).
-// Turn it off or on with /surmatch-band [on|off], or the Hide button. The choice persists across sessions.
+// Hide collapses it to a one-line stub with a Show button for this session.
+// /surmatch-band [on|off] turns it fully off or on, and that choice persists across sessions.
 const snap = atom({ plugin: 'surmatch-verify', key: 'snap' } as const, null)
 const hidden = atom({ plugin: 'surmatch-verify', key: 'hidden' } as const, false)
 const details = atom({ plugin: 'surmatch-verify', key: 'details' } as const, false)
+const collapsed = atom({ plugin: 'surmatch-verify', key: 'collapsed' } as const, false)
 
 const STAGE_COLOR = { define: 'warning', tests: 'warning', implement: 'suggestion', verify: 'suggestion', done: 'success' } as const
 const ITEM = {
@@ -63,6 +65,7 @@ export const register: Register = on => {
     const arg = e.args.trim()
     const value = arg === 'off' ? true : arg === 'on' ? false : !(await read($, hidden))
     await setHidden($, value)
+    await update($, collapsed, () => false)
     if (!value) await refresh($)
     return { text: `surmatch band ${value ? 'off' : 'on'}` }
   })
@@ -85,9 +88,20 @@ export const register: Register = on => {
     if (e.props.hasSurvey || s === null || (await read($, hidden))) return next(e)
     // Other mods share this slot: draw theirs below ours instead of replacing it.
     const below = await next(e).catch(() => undefined)
-    const open = await read($, details)
     const { Box, Text, Button } = $.ui.resolve(e)
     const width = e.surface === 'terminal' ? e.props.bodyColumns : undefined
+    if (await read($, collapsed)) {
+      const stub = (
+        <Box key="stub" flexDirection="row" alignItems="center" gap={2} width={width}>
+          <Text>
+            <Text color={STAGE_COLOR[s.stage]}>●</Text> surmatch {s.task} {s.stage_num}/4
+          </Text>
+          <Button key="show" plain label="Show" onPress={() => update($, collapsed, () => false)} />
+        </Box>
+      )
+      return below ? <Box flexDirection="column">{stub}{below}</Box> : stub
+    }
+    const open = await read($, details)
     const c = s.counts
 
     const row = (
@@ -114,7 +128,7 @@ export const register: Register = on => {
           <Button key="verify" plain label="Verify" onPress={() => $.command.run({ command: 'surmatch-verify:sm-verify', args: '' })} />
         )}
         <Button key="details" plain label={open ? 'Compact' : 'Details'} onPress={() => update($, details, x => !x)} />
-        <Button key="hide" plain label="Hide" onPress={() => setHidden($, true)} />
+        <Button key="hide" plain label="Hide" onPress={() => update($, collapsed, () => true)} />
       </Box>
     )
 
