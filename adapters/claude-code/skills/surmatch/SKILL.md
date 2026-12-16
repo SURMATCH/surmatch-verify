@@ -68,6 +68,7 @@ The task itself:
 - How is each item proven? What exact command or check proves it?
 - What constraints apply: performance, security, compatibility, deadlines?
 - What is explicitly out of scope?
+- **Always last:** "What else must be true for you to accept this?" Ask it after the other questions, and again after each answer that adds something, until nothing new comes back. The requirements nobody thought to ask about are the ones that cause rework.
 
 Write the answers into `.surmatch/<task>/dod.md`:
 
