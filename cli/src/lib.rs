@@ -227,9 +227,11 @@ pub fn parse_plan(text: &str) -> Vec<Value> {
         .collect()
 }
 
-fn find_root(cwd: &Path) -> Option<PathBuf> {
-    cwd.ancestors()
-        .find(|p| p.join(".surmatch").is_dir())
+/// The nearest folder holding `.surmatch`, skipping surmatch's own home (~/.surmatch: checks, templates).
+fn find_root(ctx: &Ctx) -> Option<PathBuf> {
+    ctx.cwd
+        .ancestors()
+        .find(|p| p.join(".surmatch").is_dir() && p.join(".surmatch") != ctx.home)
         .map(Path::to_path_buf)
 }
 
@@ -240,8 +242,8 @@ struct Task {
 }
 
 impl Task {
-    fn load(cwd: &Path) -> Result<Option<Task>, String> {
-        let Some(root) = find_root(cwd) else {
+    fn load(ctx: &Ctx) -> Result<Option<Task>, String> {
+        let Some(root) = find_root(ctx) else {
             return Ok(None);
         };
         let Ok(name) = fs::read_to_string(root.join(".surmatch/current")) else {
@@ -253,8 +255,8 @@ impl Task {
         let state = serde_json::from_str(&raw).map_err(|e| format!("corrupt state.json: {e}"))?;
         Ok(Some(Task { root, dir, state }))
     }
-    fn require(cwd: &Path) -> Result<Task, String> {
-        Task::load(cwd)?.ok_or_else(|| "no active task — run `surmatch init <task>`".into())
+    fn require(ctx: &Ctx) -> Result<Task, String> {
+        Task::load(ctx)?.ok_or_else(|| "no active task — run `surmatch init <task>`".into())
     }
     fn stage(&self) -> &str {
         self.state["stage"].as_str().unwrap_or("define")
@@ -357,7 +359,7 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
     let name = name
         .filter(|n| valid_name(n))
         .ok_or("task name required (letters, digits, - or _)")?;
-    let root = find_root(&ctx.cwd).unwrap_or_else(|| ctx.cwd.clone());
+    let root = find_root(ctx).unwrap_or_else(|| ctx.cwd.clone());
     let dir = root.join(".surmatch").join(name);
     if dir.exists() {
         return Err(format!("task '{name}' already exists"));
@@ -451,7 +453,7 @@ fn summary(t: &Task) -> Result<Value, String> {
 }
 
 fn status(ctx: &Ctx, json_out: bool, line: bool) -> Result<String, String> {
-    let Some(t) = Task::load(&ctx.cwd)? else {
+    let Some(t) = Task::load(ctx)? else {
         if json_out {
             return Ok("{\"active\":false}\n".into());
         }
@@ -539,7 +541,7 @@ fn check_dod(t: &Task) -> Result<(), String> {
 }
 
 fn advance(ctx: &Ctx) -> Result<String, String> {
-    let mut t = Task::require(&ctx.cwd)?;
+    let mut t = Task::require(ctx)?;
     if t.stage() != "define" {
         return Err(format!(
             "advance only moves define → tests (stage is {})",
@@ -553,7 +555,7 @@ fn advance(ctx: &Ctx) -> Result<String, String> {
 }
 
 fn confirm(ctx: &Ctx, auto: bool, allow: Option<String>) -> Result<String, String> {
-    let mut t = Task::require(&ctx.cwd)?;
+    let mut t = Task::require(ctx)?;
     let relock = t.stage_idx() >= 2;
     if t.stage() != "tests" && !relock {
         return Err(format!(
@@ -720,7 +722,7 @@ fn gate_path(t: &Task, path: &str) -> Option<String> {
 }
 
 fn gate(ctx: &Ctx, a: &[&str]) -> Out {
-    let t = match Task::load(&ctx.cwd) {
+    let t = match Task::load(ctx) {
         Ok(Some(t)) => t,
         Ok(None) => return ok(""), // no active task: plugin stays out of the way
         Err(e) => return fail(1, format!("surmatch: {e}\n")),
@@ -790,7 +792,7 @@ fn item_passed(t: &Task, i: &Item) -> bool {
 
 fn verify(ctx: &Ctx, ci: bool) -> Out {
     let r = (|| -> Result<Out, String> {
-        let mut t = Task::require(&ctx.cwd)?;
+        let mut t = Task::require(ctx)?;
         if t.stage_idx() < 2 {
             return Err(format!(
                 "not confirmed yet (stage {}) — DoD and tests come first",
@@ -867,7 +869,7 @@ fn mark(
     by: Option<String>,
     evidence: Option<String>,
 ) -> Result<String, String> {
-    let mut t = Task::require(&ctx.cwd)?;
+    let mut t = Task::require(ctx)?;
     if t.stage_idx() < 2 {
         return Err("nothing to mark before the DoD is confirmed".into());
     }
@@ -910,7 +912,7 @@ fn save_template(ctx: &Ctx, name: Option<&str>, force: bool) -> Result<String, S
     let name = name
         .filter(|n| valid_name(n))
         .ok_or("template name required (letters, digits, - or _)")?;
-    let t = Task::require(&ctx.cwd)?;
+    let t = Task::require(ctx)?;
     if t.stage_idx() < 2 {
         return Err("only a confirmed DoD can become a template — finish stages 1–2 first".into());
     }

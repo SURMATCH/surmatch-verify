@@ -96,7 +96,7 @@ export const register: Register = on => {
     if (await read($, collapsed)) {
       const stub = (
         <Box key="stub" flexDirection="row" alignItems="center" gap={2} width={width}>
-          <Text>
+          <Text wrap="truncate-end">
             <Text color={STAGE_COLOR[s.stage]}>●</Text> surmatch {s.task} {s.stage_num}/4
           </Text>
           <Button key="show" plain label="Show" onPress={() => update($, collapsed, () => false)} />
@@ -111,10 +111,10 @@ export const register: Register = on => {
 
     const row = (
       <Box key="row" flexDirection="row" alignItems="center" gap={2} width={width}>
-        <Text>
+        <Text wrap="truncate-end">
           <Text color={STAGE_COLOR[s.stage]}>●</Text> surmatch {s.task}
         </Text>
-        <Text bold>
+        <Text bold wrap="truncate-end">
           {s.stage_num}/4 {s.stage}
         </Text>
         {s.plan?.total > 0 && (

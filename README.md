@@ -53,3 +53,7 @@ DoD items live in `.surmatch/<task>/dod.md`:
 `surmatch verify --ci` exits non-zero unless every item passed, so it can run in CI. The full protocol the agents follow is in `core/WORKFLOW.md`; a sample template is in `templates/example-api-endpoint/`.
 
 More docs: [workflow](docs/workflow.md) · [templates](docs/templates.md) · [checks](docs/checks.md) · [progress UI](docs/progress-ui.md) · [automation](docs/automation.md).
+
+## License
+
+[CC BY-NC-SA 4.0](LICENSE): free to use, share and adapt for non-commercial purposes, with attribution, under the same license.
