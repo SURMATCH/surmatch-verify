@@ -408,8 +408,28 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
     )
     .map_err(|e| e.to_string())?;
     fs::write(root.join(".surmatch/current"), name).map_err(|e| e.to_string())?;
+    // Agents skip `surmatch templates`, so say it where they look: in init's own output.
+    let saved: Vec<String> = match &from {
+        Some(_) => vec![],
+        None => fs::read_dir(ctx.home.join("templates"))
+            .map(|d| {
+                d.flatten()
+                    .filter(|e| e.path().is_dir())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let hint = if saved.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "Saved templates: {}. If one fits this task, it holds the team's agreed rules: run `rm -r .surmatch/{name} && surmatch init {name} --from <template>`.\n",
+            saved.join(", ")
+        )
+    };
     Ok(format!(
-        "task '{name}' at stage 1 (define). Edit .surmatch/{name}/dod.md{}, then `surmatch advance`.\n",
+        "task '{name}' at stage 1 (define). Edit .surmatch/{name}/dod.md{}, then `surmatch advance`.\n{hint}",
         if from.is_some() {
             " (prefilled from template — re-check it for this task)"
         } else {
