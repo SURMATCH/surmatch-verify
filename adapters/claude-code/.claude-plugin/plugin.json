@@ -2,5 +2,9 @@
   "name": "surmatch-verify",
   "version": "0.1.0",
   "description": "DoD-first 4-stage workflow with grill-me interview, hard edit gate and reusable templates",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "SURMATCH"
+  },
+  "repository": "https://github.com/SURMATCH/surmatch-verify"
 }

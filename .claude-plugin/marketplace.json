@@ -1,0 +1,14 @@
+{
+  "name": "surmatch",
+  "owner": {
+    "name": "SURMATCH"
+  },
+  "description": "Surmatch Verify: make AI agents agree on what done means, then prove it",
+  "plugins": [
+    {
+      "name": "surmatch-verify",
+      "source": "./adapters/claude-code",
+      "description": "DoD-first 4-stage workflow with grill-me interview, hard edit gate and reusable templates"
+    }
+  ]
+}

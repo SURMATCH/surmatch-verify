@@ -24,11 +24,14 @@ Then run the steps for your agent **from the root of the project you want to wor
 
 ## Claude Code
 
-Install: load the plugin when you start Claude Code.
+Install from the marketplace, inside Claude Code:
 
-```sh
-claude --plugin-dir $SM/adapters/claude-code
 ```
+/plugin marketplace add SURMATCH/surmatch-verify
+/plugin install surmatch-verify@surmatch
+```
+
+Or load it from your clone for one session: `claude --plugin-dir $SM/adapters/claude-code`.
 
 Use:
 

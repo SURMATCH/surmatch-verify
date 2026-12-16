@@ -23,7 +23,14 @@ git clone https://github.com/SURMATCH/surmatch-verify && cd surmatch-verify
 Step-by-step install and usage for each agent is in [docs/adapters.md](docs/adapters.md):
 [Claude Code](docs/adapters.md#claude-code) · [Gemini CLI](docs/adapters.md#gemini-cli) · [OpenCode](docs/adapters.md#opencode) · [Codex and custom agents](docs/adapters.md#codex-and-custom-agents) · [Cursor](docs/adapters.md#cursor) · [any agent, by hand](docs/adapters.md#any-agent-by-hand).
 
-Quickest start (Claude Code): `claude --plugin-dir adapters/claude-code`, then `/sm-start my-task`.
+Quickest start (Claude Code), after installing the CLI:
+
+```
+/plugin marketplace add SURMATCH/surmatch-verify
+/plugin install surmatch-verify@surmatch
+```
+
+Then run `/sm-start my-task`.
 
 ## Use
 
