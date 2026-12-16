@@ -1,0 +1,781 @@
+//! surmatch core: a gated 4-stage DoD workflow (define → tests → implement → verify).
+//! All agent adapters and hooks call this binary; see core/WORKFLOW.md.
+
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub const STAGES: [&str; 5] = ["define", "tests", "implement", "verify", "done"];
+const TEST_DIRS: [&str; 4] = ["tests", "test", "spec", "__tests__"];
+
+pub struct Ctx {
+    pub cwd: PathBuf,
+    /// Root for global templates (default ~/.surmatch).
+    pub home: PathBuf,
+    pub stdin: String,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Out {
+    pub code: i32,
+    pub out: String,
+    pub err: String,
+}
+
+fn ok(out: impl Into<String>) -> Out {
+    Out {
+        code: 0,
+        out: out.into(),
+        err: String::new(),
+    }
+}
+fn fail(code: i32, err: impl Into<String>) -> Out {
+    Out {
+        code,
+        out: String::new(),
+        err: err.into(),
+    }
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct Item {
+    pub id: String,
+    pub kind: String,
+    pub cmd: Option<String>,
+    pub desc: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Dod {
+    pub task: String,
+    pub items: Vec<Item>,
+    pub errors: Vec<String>,
+}
+
+pub fn dod_skeleton(task: &str) -> String {
+    format!(
+        "# DoD: {task}\n\n## Task\nTODO: what is built, for whom, why, and what is out of scope.\n\n\
+## Definition of Done\n<!-- one line per item:\n- [ ] D1 [auto] `command` — what exit 0 proves\n\
+- [ ] D2 [judge] criterion the agent judges with evidence, user accepts\n\
+- [ ] D3 [manual] check only the user can do\n-->\n"
+    )
+}
+
+/// Parse dod.md. Errors list everything that blocks confirmation.
+pub fn parse_dod(text: &str) -> Dod {
+    let mut task = String::new();
+    let mut items: Vec<Item> = Vec::new();
+    let mut errors = Vec::new();
+    let mut section = "";
+    let mut in_comment = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with("<!--") {
+            in_comment = !line.contains("-->");
+            continue;
+        }
+        if in_comment {
+            in_comment = !line.contains("-->");
+            continue;
+        }
+        if let Some(h) = line.strip_prefix("## ") {
+            section = if h.eq_ignore_ascii_case("task") {
+                "task"
+            } else if h.to_lowercase().starts_with("definition of done") {
+                "dod"
+            } else {
+                ""
+            };
+            continue;
+        }
+        match section {
+            "task" if !line.is_empty() => {
+                task.push_str(line);
+                task.push('\n');
+            }
+            "dod" => {
+                let Some(rest) = line
+                    .strip_prefix("- [ ]")
+                    .or_else(|| line.strip_prefix("- [x]"))
+                else {
+                    continue;
+                };
+                let rest = rest.trim();
+                let (id, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+                let rest = rest.trim();
+                let kind = rest
+                    .strip_prefix('[')
+                    .and_then(|r| r.split_once(']'))
+                    .map(|(k, _)| k.to_string());
+                let after = kind
+                    .as_ref()
+                    .map(|k| rest[k.len() + 2..].trim())
+                    .unwrap_or(rest);
+                let kind = kind.unwrap_or_default();
+                if !["auto", "judge", "manual"].contains(&kind.as_str()) {
+                    errors.push(format!(
+                        "{id}: no verify method — tag it [auto] `cmd`, [judge] or [manual]"
+                    ));
+                    continue;
+                }
+                let mut cmd = None;
+                let mut desc = after.to_string();
+                if kind == "auto" {
+                    let parts: Vec<&str> = after.splitn(3, '`').collect();
+                    if parts.len() == 3 && !parts[1].trim().is_empty() && parts[0].is_empty() {
+                        cmd = Some(parts[1].trim().to_string());
+                        desc = parts[2].to_string();
+                    } else {
+                        errors.push(format!(
+                            "{id}: [auto] item needs a `command` right after the tag"
+                        ));
+                        continue;
+                    }
+                }
+                let desc = desc
+                    .trim()
+                    .trim_start_matches(['—', '-', ':'])
+                    .trim()
+                    .to_string();
+                if desc.is_empty() {
+                    errors.push(format!("{id}: describe what this item proves"));
+                }
+                if items.iter().any(|i| i.id == id) {
+                    errors.push(format!("{id}: duplicate id"));
+                }
+                items.push(Item {
+                    id: id.to_string(),
+                    kind,
+                    cmd,
+                    desc,
+                });
+            }
+            _ => {}
+        }
+    }
+    let task = task.trim().to_string();
+    if task.is_empty() || task.contains("TODO") {
+        errors.insert(
+            0,
+            "## Task is empty or still has TODO — task description is not clear yet".into(),
+        );
+    }
+    if items.is_empty() && errors.len() <= 1 {
+        errors.push("no DoD items".into());
+    }
+    Dod {
+        task,
+        items,
+        errors,
+    }
+}
+
+// ---------- repo state ----------
+
+fn find_root(cwd: &Path) -> Option<PathBuf> {
+    cwd.ancestors()
+        .find(|p| p.join(".surmatch").is_dir())
+        .map(Path::to_path_buf)
+}
+
+struct Task {
+    root: PathBuf,
+    dir: PathBuf,
+    state: Value,
+}
+
+impl Task {
+    fn load(cwd: &Path) -> Result<Option<Task>, String> {
+        let Some(root) = find_root(cwd) else {
+            return Ok(None);
+        };
+        let Ok(name) = fs::read_to_string(root.join(".surmatch/current")) else {
+            return Ok(None);
+        };
+        let dir = root.join(".surmatch").join(name.trim());
+        let raw = fs::read_to_string(dir.join("state.json"))
+            .map_err(|e| format!("cannot read state for task '{}': {e}", name.trim()))?;
+        let state = serde_json::from_str(&raw).map_err(|e| format!("corrupt state.json: {e}"))?;
+        Ok(Some(Task { root, dir, state }))
+    }
+    fn require(cwd: &Path) -> Result<Task, String> {
+        Task::load(cwd)?.ok_or_else(|| "no active task — run `surmatch init <task>`".into())
+    }
+    fn stage(&self) -> &str {
+        self.state["stage"].as_str().unwrap_or("define")
+    }
+    fn stage_idx(&self) -> usize {
+        STAGES.iter().position(|s| *s == self.stage()).unwrap_or(0)
+    }
+    fn auto(&self) -> bool {
+        self.state["auto"].as_bool().unwrap_or(false)
+    }
+    fn dod(&self) -> Result<Dod, String> {
+        fs::read_to_string(self.dir.join("dod.md"))
+            .map(|t| parse_dod(&t))
+            .map_err(|e| format!("cannot read dod.md: {e}"))
+    }
+    fn save(&self) -> Result<(), String> {
+        fs::write(
+            self.dir.join("state.json"),
+            serde_json::to_string_pretty(&self.state).unwrap() + "\n",
+        )
+        .map_err(|e| e.to_string())
+    }
+}
+
+fn valid_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for e in fs::read_dir(src)? {
+        let e = e?;
+        let to = dst.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &to)?;
+        } else {
+            fs::copy(e.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
+// ---------- commands ----------
+
+pub fn run(args: &[String], ctx: &Ctx) -> Out {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let flag = |f: &str| a.contains(&f);
+    let opt = |f: &str| {
+        a.iter()
+            .position(|x| *x == f)
+            .and_then(|i| a.get(i + 1))
+            .map(|s| s.to_string())
+    };
+    let r = match a.first().copied() {
+        Some("init") => init(ctx, a.get(1).copied(), opt("--from"), flag("--auto")),
+        Some("status") => status(ctx, flag("--json"), flag("--line")),
+        Some("advance") => advance(ctx),
+        Some("confirm") => confirm(ctx, flag("--auto")),
+        Some("gate") => return gate(ctx, &a[1..]),
+        Some("verify") => return verify(ctx, flag("--ci")),
+        Some("mark") => mark(
+            ctx,
+            a.get(1).copied(),
+            a.get(2).copied(),
+            opt("--by"),
+            opt("--evidence"),
+        ),
+        Some("save-template") => save_template(ctx, a.get(1).copied(), flag("--force")),
+        Some("templates") => templates(ctx),
+        _ => Ok(USAGE.to_string()).and_then(|u| {
+            if a.is_empty() || flag("-h") || flag("--help") {
+                Ok(u)
+            } else {
+                Err(format!("unknown command\n{u}"))
+            }
+        }),
+    };
+    match r {
+        Ok(s) => ok(s),
+        Err(e) => fail(1, format!("surmatch: {e}\n")),
+    }
+}
+
+pub const USAGE: &str = "usage: surmatch <command>
+  init <task> [--from <template>] [--auto]   start a task at stage 1 (define)
+  status [--json | --line]                   show stage, DoD items and blockers
+  watch                                      live one-line progress (for a split pane)
+  advance                                    stage 1 → 2 once the DoD is complete
+  confirm [--auto]                           user confirms DoD + tests → implement
+  gate [path | --stdin | --staged]           exit non-zero if editing is not allowed yet
+  verify [--ci]                              run [auto] items, report all (exit 1 unless done)
+  mark <id> pass|fail [--by agent|user] [--evidence text]
+  save-template <name> [--force]             save task as ~/.surmatch/templates/<name>/
+  templates                                  list saved templates
+";
+
+fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Result<String, String> {
+    let name = name
+        .filter(|n| valid_name(n))
+        .ok_or("task name required (letters, digits, - or _)")?;
+    let root = find_root(&ctx.cwd).unwrap_or_else(|| ctx.cwd.clone());
+    let dir = root.join(".surmatch").join(name);
+    if dir.exists() {
+        return Err(format!("task '{name}' already exists"));
+    }
+    if let Some(t) = &from {
+        let src = ctx.home.join("templates").join(t);
+        if !valid_name(t) || !src.is_dir() {
+            return Err(format!(
+                "template '{t}' not found in {}",
+                ctx.home.join("templates").display()
+            ));
+        }
+        copy_dir(&src, &dir).map_err(|e| e.to_string())?;
+    } else {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        fs::write(dir.join("dod.md"), dod_skeleton(name)).map_err(|e| e.to_string())?;
+        fs::write(
+            dir.join("context.md"),
+            format!("# Context: {name}\n\nKnowledge, decisions and gotchas worth reusing.\n"),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let state =
+        json!({"task": name, "stage": "define", "auto": auto, "template": from, "results": {}});
+    fs::write(
+        dir.join("state.json"),
+        serde_json::to_string_pretty(&state).unwrap() + "\n",
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(root.join(".surmatch/current"), name).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "task '{name}' at stage 1 (define). Edit .surmatch/{name}/dod.md{}, then `surmatch advance`.\n",
+        if from.is_some() {
+            " (prefilled from template — re-check it for this task)"
+        } else {
+            ""
+        }
+    ))
+}
+
+const NEXT: [&str; 5] = [
+    "finish the grill and dod.md, then `surmatch advance`",
+    "write tests/checks for each item, then ask the user to `surmatch confirm`",
+    "implement, then `surmatch verify`",
+    "fix failures and settle open items, then `surmatch verify`",
+    "done. Optional: `surmatch save-template <name>`",
+];
+
+/// One machine-readable snapshot: the source for `status`, `--json`, `--line` and every UI.
+fn summary(t: &Task) -> Result<Value, String> {
+    let d = t.dod()?;
+    let items: Vec<Value> = d
+        .items
+        .iter()
+        .map(|i| {
+            let r = &t.state["results"][&i.id];
+            let st = if item_passed(t, i) {
+                "pass"
+            } else if r["status"] == "pass" {
+                "awaiting_user"
+            } else {
+                r["status"].as_str().unwrap_or("pending")
+            };
+            json!({"id": i.id, "kind": i.kind, "status": st, "desc": i.desc})
+        })
+        .collect();
+    let count = |s: &str| items.iter().filter(|i| i["status"] == s).count();
+    Ok(json!({
+        "active": true,
+        "task": t.state["task"],
+        "stage": t.stage(),
+        "stage_num": (t.stage_idx() + 1).min(4),
+        "auto": t.auto(),
+        "counts": {"total": items.len(), "pass": count("pass"), "fail": count("fail"),
+                   "awaiting_user": count("awaiting_user"), "pending": count("pending")},
+        "items": items,
+        "blockers": d.errors,
+        "next": NEXT[t.stage_idx()],
+    }))
+}
+
+fn status(ctx: &Ctx, json_out: bool, line: bool) -> Result<String, String> {
+    let Some(t) = Task::load(&ctx.cwd)? else {
+        if json_out {
+            return Ok("{\"active\":false}\n".into());
+        }
+        if line {
+            return Ok(String::new());
+        }
+        return Err("no active task — run `surmatch init <task>`".into());
+    };
+    let v = summary(&t)?;
+    if json_out {
+        return Ok(v.to_string() + "\n");
+    }
+    let c = &v["counts"];
+    if line {
+        let mut s = format!(
+            "surmatch {} · {}/4 {} · {}/{} pass",
+            v["task"].as_str().unwrap_or("?"),
+            v["stage_num"],
+            v["stage"].as_str().unwrap_or(""),
+            c["pass"],
+            c["total"]
+        );
+        if c["fail"] != 0 {
+            s += &format!(" · {} fail", c["fail"]);
+        }
+        if c["awaiting_user"] != 0 {
+            s += &format!(" · {} need you", c["awaiting_user"]);
+        }
+        if !d_empty(&v["blockers"]) {
+            s += &format!(
+                " · {} blockers",
+                v["blockers"].as_array().map_or(0, Vec::len)
+            );
+        }
+        return Ok(s + "\n");
+    }
+    let mut s = format!(
+        "task: {}  stage: {} ({}/4){}\n",
+        v["task"].as_str().unwrap_or("?"),
+        v["stage"].as_str().unwrap_or(""),
+        v["stage_num"],
+        if t.auto() { "  [auto mode]" } else { "" }
+    );
+    for i in v["items"].as_array().into_iter().flatten() {
+        s += &format!(
+            "  {} [{}] {} — {}\n",
+            i["id"].as_str().unwrap_or(""),
+            i["kind"].as_str().unwrap_or(""),
+            i["status"].as_str().unwrap_or(""),
+            i["desc"].as_str().unwrap_or("")
+        );
+    }
+    for e in v["blockers"].as_array().into_iter().flatten() {
+        s += &format!("  ! {}\n", e.as_str().unwrap_or(""));
+    }
+    Ok(s + "next: " + v["next"].as_str().unwrap_or("") + "\n")
+}
+
+fn d_empty(v: &Value) -> bool {
+    v.as_array().is_none_or(Vec::is_empty)
+}
+
+fn check_dod(t: &Task) -> Result<(), String> {
+    let d = t.dod()?;
+    if d.errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "DoD is not ready:\n  - {}",
+            d.errors.join("\n  - ")
+        ))
+    }
+}
+
+fn advance(ctx: &Ctx) -> Result<String, String> {
+    let mut t = Task::require(&ctx.cwd)?;
+    if t.stage() != "define" {
+        return Err(format!(
+            "advance only moves define → tests (stage is {})",
+            t.stage()
+        ));
+    }
+    check_dod(&t)?;
+    t.state["stage"] = json!("tests");
+    t.save()?;
+    Ok("stage 2 (tests): write the tests/checks that prove each DoD item. Only test files and .surmatch/ are editable.\n".into())
+}
+
+fn confirm(ctx: &Ctx, auto: bool) -> Result<String, String> {
+    let mut t = Task::require(&ctx.cwd)?;
+    if t.stage() != "tests" {
+        return Err(format!(
+            "confirm needs stage 'tests' (stage is {}) — run `surmatch advance` first",
+            t.stage()
+        ));
+    }
+    if auto && !t.auto() {
+        return Err("--auto confirm is only allowed for tasks started with `init --auto`; the user must confirm".into());
+    }
+    check_dod(&t)?;
+    let d = t.dod()?;
+    if t.auto() && d.items.iter().any(|i| i.kind == "manual") {
+        return Err("auto mode cannot have [manual] items — nobody can check them".into());
+    }
+    t.state["stage"] = json!("implement");
+    t.state["confirmed_by"] = json!(if auto { "agent-auto" } else { "user" });
+    t.save()?;
+    Ok("confirmed. Stage 3 (implement) — edits are open.\n".into())
+}
+
+fn is_test_path(rel: &Path) -> bool {
+    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    rel.components()
+        .any(|c| TEST_DIRS.contains(&c.as_os_str().to_str().unwrap_or("")))
+        || name.starts_with("test_")
+        || name.contains("_test.")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+}
+
+/// None = allowed. Some(reason) = blocked.
+fn gate_path(t: &Task, path: &str) -> Option<String> {
+    if t.stage_idx() >= 2 {
+        return None;
+    }
+    let p = Path::new(path);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        t.root.join(p)
+    };
+    let canon_root = t.root.canonicalize().unwrap_or_else(|_| t.root.clone());
+    let rel = abs
+        .strip_prefix(&t.root)
+        .or_else(|_| abs.strip_prefix(&canon_root))
+        .ok()?; // outside project: not ours to gate
+    if rel.starts_with(".surmatch") || (t.stage() == "tests" && is_test_path(rel)) {
+        return None;
+    }
+    Some(format!(
+        "surmatch gate: '{}' is blocked at stage '{}'. Finish the DoD (stage 1) and tests (stage 2) and get the user's `surmatch confirm` before implementing.",
+        rel.display(),
+        t.stage()
+    ))
+}
+
+fn gate(ctx: &Ctx, a: &[&str]) -> Out {
+    let t = match Task::load(&ctx.cwd) {
+        Ok(Some(t)) => t,
+        Ok(None) => return ok(""), // no active task: plugin stays out of the way
+        Err(e) => return fail(1, format!("surmatch: {e}\n")),
+    };
+    match a.first().copied() {
+        Some("--stdin") => {
+            // Agent hook payload (Claude Code PreToolUse / Gemini BeforeTool / OpenCode): exit 2 blocks.
+            let v: Value = serde_json::from_str(&ctx.stdin).unwrap_or(Value::Null);
+            let input = &v["tool_input"];
+            if let Some(cmd) = input["command"].as_str() {
+                // Agent must not self-confirm on the user's behalf: force a human prompt.
+                if !t.auto()
+                    && cmd.contains("surmatch")
+                    && (cmd.contains("confirm") || cmd.contains("--by user"))
+                {
+                    let o = json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                        "permissionDecisionReason": "surmatch: only the user may confirm the DoD or accept a check"}});
+                    return ok(o.to_string());
+                }
+                return ok("");
+            }
+            let path = ["file_path", "path", "absolute_path", "notebook_path"]
+                .iter()
+                .find_map(|k| input[*k].as_str());
+            match path.and_then(|p| gate_path(&t, p)) {
+                Some(why) => fail(2, why + "\n"),
+                None => ok(""),
+            }
+        }
+        Some("--staged") => {
+            let o = Command::new("git")
+                .args(["diff", "--cached", "--name-only"])
+                .current_dir(&t.root)
+                .output();
+            let Ok(o) = o else {
+                return fail(1, "surmatch: git not available\n");
+            };
+            let blocked: Vec<String> = String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter_map(|p| gate_path(&t, p))
+                .collect();
+            if blocked.is_empty() {
+                ok("")
+            } else {
+                fail(1, blocked.join("\n") + "\n")
+            }
+        }
+        Some(p) => match gate_path(&t, p) {
+            Some(why) => fail(1, why + "\n"),
+            None => ok(""),
+        },
+        None => {
+            if t.stage_idx() >= 2 {
+                ok("open\n")
+            } else {
+                fail(1, format!("closed (stage {})\n", t.stage()))
+            }
+        }
+    }
+}
+
+fn item_passed(t: &Task, i: &Item) -> bool {
+    let r = &t.state["results"][&i.id];
+    r["status"] == "pass"
+        && (i.kind == "auto" || r["by"] == "user" || (i.kind == "judge" && t.auto()))
+}
+
+fn verify(ctx: &Ctx, ci: bool) -> Out {
+    let r = (|| -> Result<Out, String> {
+        let mut t = Task::require(&ctx.cwd)?;
+        if t.stage_idx() < 2 {
+            return Err(format!(
+                "not confirmed yet (stage {}) — DoD and tests come first",
+                t.stage()
+            ));
+        }
+        check_dod(&t)?;
+        let d = t.dod()?;
+        let mut lines = Vec::new();
+        for i in &d.items {
+            if let Some(cmd) = &i.cmd {
+                let o = Command::new("sh")
+                    .arg("-c")
+                    .arg(cmd)
+                    .current_dir(&t.root)
+                    .output()
+                    .map_err(|e| e.to_string())?;
+                let mut tail = String::from_utf8_lossy(&o.stdout).to_string()
+                    + &String::from_utf8_lossy(&o.stderr);
+                if tail.len() > 400 {
+                    tail = tail[tail.ceil_char_boundary(tail.len() - 400)..].to_string();
+                }
+                let code = o.status.code().unwrap_or(-1);
+                t.state["results"][&i.id] = json!({"status": if code == 0 {"pass"} else {"fail"}, "by": "auto", "evidence": format!("exit {code}: {}", tail.trim())});
+            }
+        }
+        let mut all = true;
+        for i in &d.items {
+            let pass = item_passed(&t, i);
+            all &= pass;
+            let r = &t.state["results"][&i.id];
+            let st = if pass {
+                "PASS".to_string()
+            } else if r["status"] == "pass" {
+                "AWAITING USER".into()
+            } else {
+                r["status"].as_str().unwrap_or("pending").to_uppercase()
+            };
+            lines.push(json!({"id": i.id, "kind": i.kind, "status": st, "desc": i.desc, "evidence": r["evidence"]}));
+        }
+        t.state["stage"] = json!(if all { "done" } else { "verify" });
+        t.save()?;
+        let out = if ci {
+            json!({"task": t.state["task"], "done": all, "items": lines}).to_string() + "\n"
+        } else {
+            let mut s: String = lines
+                .iter()
+                .map(|l| {
+                    format!(
+                        "  {} [{}] {} — {}\n",
+                        l["id"].as_str().unwrap(),
+                        l["kind"].as_str().unwrap(),
+                        l["status"].as_str().unwrap(),
+                        l["desc"].as_str().unwrap()
+                    )
+                })
+                .collect();
+            s += if all {
+                "DoD met. Stage: done.\n"
+            } else {
+                "DoD not met. Fix failures; [judge] items: `surmatch mark <id> pass --evidence ...`, then the user accepts with `--by user`.\n"
+            };
+            s
+        };
+        Ok(Out {
+            code: if all { 0 } else { 1 },
+            out,
+            err: String::new(),
+        })
+    })();
+    r.unwrap_or_else(|e| fail(1, format!("surmatch: {e}\n")))
+}
+
+fn mark(
+    ctx: &Ctx,
+    id: Option<&str>,
+    verdict: Option<&str>,
+    by: Option<String>,
+    evidence: Option<String>,
+) -> Result<String, String> {
+    let mut t = Task::require(&ctx.cwd)?;
+    if t.stage_idx() < 2 {
+        return Err("nothing to mark before the DoD is confirmed".into());
+    }
+    let (Some(id), Some(v @ ("pass" | "fail"))) = (id, verdict) else {
+        return Err("usage: mark <id> pass|fail [--by agent|user] [--evidence text]".into());
+    };
+    let by = by.unwrap_or_else(|| "agent".into());
+    if by != "agent" && by != "user" {
+        return Err("--by must be agent or user".into());
+    }
+    let d = t.dod()?;
+    let item = d
+        .items
+        .iter()
+        .find(|i| i.id == id)
+        .ok_or(format!("no DoD item '{id}'"))?;
+    if item.kind == "auto" {
+        return Err(format!(
+            "{id} is [auto]; its result comes from `surmatch verify`"
+        ));
+    }
+    if item.kind == "manual" && by != "user" {
+        return Err(format!(
+            "{id} is [manual]; only the user can mark it (--by user)"
+        ));
+    }
+    if by == "agent" && evidence.as_deref().unwrap_or("").trim().is_empty() {
+        return Err("agent judgments need --evidence".into());
+    }
+    let prev = t.state["results"][id]["evidence"].clone();
+    t.state["results"][id] =
+        json!({"status": v, "by": by, "evidence": evidence.map(Value::from).unwrap_or(prev)});
+    t.save()?;
+    Ok(format!(
+        "{id}: {v} (by {by}). Run `surmatch verify` to re-check the DoD.\n"
+    ))
+}
+
+fn save_template(ctx: &Ctx, name: Option<&str>, force: bool) -> Result<String, String> {
+    let name = name
+        .filter(|n| valid_name(n))
+        .ok_or("template name required (letters, digits, - or _)")?;
+    let t = Task::require(&ctx.cwd)?;
+    if t.stage_idx() < 2 {
+        return Err("only a confirmed DoD can become a template — finish stages 1–2 first".into());
+    }
+    let dst = ctx.home.join("templates").join(name);
+    if dst.exists() {
+        if !force {
+            return Err(format!(
+                "template '{name}' exists — use --force to overwrite"
+            ));
+        }
+        fs::remove_dir_all(&dst).map_err(|e| e.to_string())?;
+    }
+    fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
+    let dod = fs::read_to_string(t.dir.join("dod.md")).map_err(|e| e.to_string())?;
+    fs::write(dst.join("dod.md"), dod.replace("- [x]", "- [ ]")).map_err(|e| e.to_string())?;
+    let mut saved = vec!["dod.md"];
+    for extra in ["context.md", "scripts", "skills"] {
+        let src = t.dir.join(extra);
+        if src.is_dir() {
+            copy_dir(&src, &dst.join(extra)).map_err(|e| e.to_string())?;
+        } else if src.is_file() {
+            fs::copy(&src, dst.join(extra)).map_err(|e| e.to_string())?;
+        } else {
+            continue;
+        }
+        saved.push(extra);
+    }
+    Ok(format!(
+        "saved template '{name}' ({}) to {}\n",
+        saved.join(", "),
+        dst.display()
+    ))
+}
+
+fn templates(ctx: &Ctx) -> Result<String, String> {
+    let mut names: Vec<String> = fs::read_dir(ctx.home.join("templates"))
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    Ok(if names.is_empty() {
+        "no templates yet — `surmatch save-template <name>` after a confirmed task\n".into()
+    } else {
+        names.join("\n") + "\n"
+    })
+}

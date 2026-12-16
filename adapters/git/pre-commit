@@ -1,0 +1,4 @@
+#!/bin/sh
+# Universal hard gate for agents without hooks (Cursor, Codex, custom). Install: cp adapters/git/pre-commit .git/hooks/
+command -v surmatch >/dev/null 2>&1 || exit 0
+exec surmatch gate --staged
