@@ -68,6 +68,8 @@ mkdir -p .gemini
 cp $SM/adapters/gemini/settings.json .gemini/settings.json   # or merge its "hooks" key into yours
 ```
 
+Trust the project folder when Gemini asks: Gemini ignores a project's `.gemini/settings.json`, and so the edit gate, in untrusted folders.
+
 Use: ask "Start a surmatch task called add-health-endpoint". The agent runs `surmatch init`, interviews you, then walks the stages. Say "confirm" when the DoD and tests look right, and the agent runs `surmatch confirm`.
 
 ## OpenCode
