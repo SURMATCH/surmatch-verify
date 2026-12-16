@@ -1,6 +1,6 @@
 {
   "name": "surmatch-verify",
-  "version": "0.1.19",
+  "version": "0.1.22",
   "description": "DoD-first 4-stage workflow with grill-me interview, hard edit gate and reusable templates",
   "types": "./types/index.d.ts",
   "author": {

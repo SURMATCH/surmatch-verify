@@ -40,10 +40,13 @@ async function refresh($: EngineInterface): Promise<void> {
 }
 
 // The user's click runs the CLI directly: no agent sits between the person and the confirmation.
-async function act($: EngineInterface, argv: string[], done: string): Promise<void> {
+// On success the agent is told, so it neither asks again nor reruns the command (a turn once idle).
+async function act($: EngineInterface, argv: string[], done: string, tell: string): Promise<void> {
   const r = await sm($, argv)
-  $.ui.toast(r?.exitCode === 0 ? done : `surmatch: ${(r?.stderr || 'could not run').trim().split('\n')[0]}`)
+  const ok = r?.exitCode === 0
+  $.ui.toast(ok ? done : `surmatch: ${(r?.stderr || 'could not run').trim().split('\n')[0]}`)
   await refresh($)
+  if (ok) await $.prompt.submit({ text: tell }).catch(() => undefined)
 }
 
 async function setHidden($: EngineInterface, value: boolean): Promise<void> {
@@ -130,7 +133,14 @@ export const register: Register = on => {
         {s.blockers.length > 0 && <Text color="warning">! {s.blockers.length} blockers</Text>}
         <Box flexGrow={1} />
         {s.stage === 'tests' && !s.auto && (
-          <Button key="confirm" label="Confirm DoD" variant="primary" onPress={() => act($, ['confirm'], 'DoD confirmed: implement is open')} />
+          <Button key="confirm" label="Confirm DoD" variant="primary" onPress={() =>
+              act(
+                $,
+                ['confirm'],
+                'DoD confirmed: implement is open',
+                'I confirmed the DoD with the Confirm DoD button, which already ran `surmatch confirm`: stage 3 (implement) is open and the DoD and tests are locked. Do not run it again or ask me to confirm. Continue with the plan.',
+              )
+            } />
         )}
         {(s.stage === 'implement' || s.stage === 'verify') && (
           <Button key="verify" plain label="Verify" onPress={() => $.command.run({ command: 'surmatch-verify:sm-verify', args: '' })} />
@@ -161,7 +171,14 @@ export const register: Register = on => {
                 {i.id} [{i.kind}] {i.desc}
               </Text>
               {canAccept && (
-                <Button key={`accept-${i.id}`} plain label={`Accept ${i.id}`} onPress={() => act($, ['mark', i.id, 'pass', '--by', 'user'], `${i.id} accepted`)} />
+                <Button key={`accept-${i.id}`} plain label={`Accept ${i.id}`} onPress={() =>
+                    act(
+                      $,
+                      ['mark', i.id, 'pass', '--by', 'user'],
+                      `${i.id} accepted`,
+                      `I accepted ${i.id} with the band's Accept button, which already ran \`surmatch mark ${i.id} pass --by user\`. Do not mark it again or ask me about it. Run \`surmatch verify\` if other items are settled.`,
+                    )
+                  } />
               )}
             </Box>
           )
