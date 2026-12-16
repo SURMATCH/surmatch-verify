@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs the prebuilt surmatch for this platform from ../dist, or a surmatch installed elsewhere on PATH.
+here=$(cd "$(dirname "$0")" && pwd)
+os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m)
+case "$arch" in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; esac
+bin="$here/../dist/surmatch-$os-$arch"
+if [ -f "$bin" ]; then
+  [ -x "$bin" ] || chmod +x "$bin" 2>/dev/null
+  exec "$bin" "$@"
+fi
+# no prebuilt binary (dev checkout or unsupported platform): use another surmatch on PATH, skipping this wrapper
+IFS=:; for d in $PATH; do
+  [ -x "$d/surmatch" ] && [ "$(cd "$d" 2>/dev/null && pwd)" != "$here" ] && exec "$d/surmatch" "$@"
+done
+echo "surmatch: no binary for $os-$arch. Install it with install.sh from https://github.com/SURMATCH/surmatch-verify" >&2
+exit 127

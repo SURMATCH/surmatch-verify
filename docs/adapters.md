@@ -4,7 +4,7 @@ Every adapter embeds `core/WORKFLOW.md` verbatim and calls the same `surmatch` b
 
 ## Install the CLI first
 
-Needs Rust ([rustup.rs](https://rustup.rs)) and Python 3.
+Claude Code users can skip this: the plugin bundles the CLI. For other agents, `install.sh` copies the prebuilt binary for Linux or macOS (x64, arm64) to `~/.local/bin`, or builds it with Rust ([rustup.rs](https://rustup.rs)) on other platforms. The prebuilt checks need Python 3.
 
 ```sh
 git clone https://github.com/SURMATCH/surmatch-verify ~/surmatch-verify
@@ -24,7 +24,7 @@ Then run the steps for your agent **from the root of the project you want to wor
 
 ## Claude Code
 
-Install from the marketplace, inside Claude Code:
+Install from the marketplace, inside Claude Code. The plugin bundles the CLI, so nothing else is needed:
 
 ```
 /plugin marketplace add SURMATCH/surmatch-verify

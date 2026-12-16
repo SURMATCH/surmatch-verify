@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "surmatch gate --stdin"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/surmatch\" gate --stdin"
           }
         ]
       }

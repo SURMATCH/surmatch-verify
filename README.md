@@ -11,11 +11,11 @@ Save a confirmed task as a template and start the next one from it.
 
 ## Install
 
-Needs Rust ([rustup.rs](https://rustup.rs)) and Python 3.
+Prebuilt binaries ship for Linux and macOS (x64, arm64). Other platforms build from source with Rust ([rustup.rs](https://rustup.rs)). The prebuilt checks need Python 3.
 
 ```sh
 git clone https://github.com/SURMATCH/surmatch-verify && cd surmatch-verify
-./install.sh        # builds the `surmatch` CLI and copies checks to ~/.surmatch/checks
+./install.sh        # installs `surmatch` to ~/.local/bin and copies checks to ~/.surmatch/checks
 ```
 
 ## Connect your agent
@@ -23,7 +23,7 @@ git clone https://github.com/SURMATCH/surmatch-verify && cd surmatch-verify
 Step-by-step install and usage for each agent is in [docs/adapters.md](docs/adapters.md):
 [Claude Code](docs/adapters.md#claude-code) · [Gemini CLI](docs/adapters.md#gemini-cli) · [OpenCode](docs/adapters.md#opencode) · [Codex and custom agents](docs/adapters.md#codex-and-custom-agents) · [Cursor](docs/adapters.md#cursor) · [any agent, by hand](docs/adapters.md#any-agent-by-hand).
 
-Quickest start (Claude Code), after installing the CLI:
+Quickest start (Claude Code), no other install needed because the plugin bundles the CLI:
 
 ```
 /plugin marketplace add SURMATCH/surmatch-verify

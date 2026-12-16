@@ -24,3 +24,23 @@ jobs:
       - run: python3 -m py_compile checks/*.py
       - run: cd templates/example-api-endpoint/scripts && python3 -m unittest -q test_check_endpoint
       - run: python3 checks/check_docs.py spacing README.md docs/*.md core/WORKFLOW.md && python3 checks/check_docs.py links README.md docs/*.md
+  build:
+    # Every platform the plugin ships a binary for must build. Release binaries are built and committed by the private publish job.
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest,    target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { os: macos-latest,     target: aarch64-apple-darwin }
+          - { os: macos-latest,     target: x86_64-apple-darwin }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      # anonymous clone: the org's Actions token is refused on checkout, and the repo is public
+      - run: git clone -q https://github.com/${{ github.repository }} . && git checkout -q ${{ github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - if: contains(matrix.target, 'musl')
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - run: cargo build --release --locked --manifest-path cli/Cargo.toml --target ${{ matrix.target }}

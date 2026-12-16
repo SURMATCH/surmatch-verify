@@ -17,8 +17,14 @@ const ITEM = {
   pending: ['·', undefined],
 } as const
 
+// The plugin's bin/ is only on the Bash tool's PATH, so when `surmatch` is not installed, run the bundled wrapper.
+const BUNDLED = new URL('../bin/surmatch', (import.meta as unknown as { url: string }).url).pathname
+function sm($: EngineInterface, argv: string[]) {
+  return $.process.run(['surmatch', ...argv]).catch(() => $.process.run(['sh', BUNDLED, ...argv])).catch(() => undefined)
+}
+
 async function refresh($: EngineInterface): Promise<void> {
-  const r = await $.process.run(['surmatch', 'status', '--json']).catch(() => undefined)
+  const r = await sm($, ['status', '--json'])
   let next: Snapshot | null = null
   if (r?.exitCode === 0) {
     try {
@@ -33,7 +39,7 @@ async function refresh($: EngineInterface): Promise<void> {
 
 // The user's click runs the CLI directly: no agent sits between the person and the confirmation.
 async function act($: EngineInterface, argv: string[], done: string): Promise<void> {
-  const r = await $.process.run(['surmatch', ...argv]).catch(() => undefined)
+  const r = await sm($, argv)
   $.ui.toast(r?.exitCode === 0 ? done : `surmatch: ${(r?.stderr || 'could not run').trim().split('\n')[0]}`)
   await refresh($)
 }
