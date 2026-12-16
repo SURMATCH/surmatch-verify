@@ -9,6 +9,8 @@ Make any AI agent agree on **what done means** before it writes code, then prove
 
 Save a confirmed task as a template and start the next one from it.
 
+See [before and after surmatch](docs/use-cases.md) for three examples: a bug fix, a feature and a speed-up.
+
 ## Install
 
 Prebuilt binaries ship for Linux (x64, arm64), macOS (x64, arm64) and Windows (x64, run `install.sh` from Git Bash). Other platforms build from source with Rust ([rustup.rs](https://rustup.rs)). The prebuilt checks need Python 3.
