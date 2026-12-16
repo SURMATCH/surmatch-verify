@@ -322,7 +322,9 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
         fs::write(dir.join("dod.md"), dod_skeleton(name)).map_err(|e| e.to_string())?;
         fs::write(
             dir.join("context.md"),
-            format!("# Context: {name}\n\nKnowledge, decisions and gotchas worth reusing.\n"),
+            format!(
+                "# Context: {name}\n\n## Background\n\n- CI:\n- Conventions:\n- Environment:\n- Dependencies:\n- People:\n- Data and risk:\n\n## Notes\n\nKnowledge, decisions and gotchas worth reusing.\n"
+            ),
         )
         .map_err(|e| e.to_string())?;
     }

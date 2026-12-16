@@ -15,6 +15,8 @@ Every task, in any mode, goes through four stages. The `surmatch` CLI holds the 
 
 Start with `surmatch init <task>` or `surmatch init <task> --from <template>`. Run `surmatch templates` first and offer a matching template.
 
+**Survey the project before the first question.** Read what already answers background questions: CI workflows (`.github/workflows/`, `.gitlab-ci.yml` and similar), build and test scripts (`package.json`, `Makefile`, `pyproject.toml`, `Cargo.toml`), linters and formatters, existing tests, `README`, and agent instructions (`CLAUDE.md`, `AGENTS.md`). Open the interview with a short summary of what you found, so the user only corrects it instead of explaining it from scratch. If the folder is empty or new, say so and ask the background questions instead.
+
 Interview the user **one question at a time**. For each question, give your recommended answer so they can just say yes. Keep asking until both of these hold:
 
 1. **The task is clear.** You can state in 2–4 sentences what is being built, for whom, why it matters, and what is out of scope. Ask about anything vague, such as "fast", "clean", "works" or "like X".
@@ -30,6 +32,16 @@ Prebuilt checks (installed in `~/.surmatch/checks/`) for common `[auto]` items:
 - `python3 ~/.surmatch/checks/check_docs.py links <files> [--external]` checks relative files, anchors, reference definitions and live URLs.
 
 Grill checklist (skip any question the template or codebase already answers):
+
+Background (the project around the task):
+- **CI:** Which CI runs, and which of its checks must pass? Should this task add new checks to CI? If there is no CI, should there be?
+- **Conventions:** Which lint, format, type-check and test commands does the project use? Which coverage target? Any commit, branch or PR rules?
+- **Environment:** Where does it run or deploy (browser, server, mobile, OS, runtime versions)? Any staging or release steps?
+- **Dependencies:** Which libraries or services are allowed, required or banned? Any existing code to reuse?
+- **People:** Who uses it, who reviews or approves it, and who signs off on `[manual]` items?
+- **Data and risk:** What data does it touch (personal, payment, secrets)? What security, privacy or compliance rules apply?
+
+The task itself:
 - What does "done" look like to the user? What would make them reject it?
 - What inputs and edge cases matter? What must not break (regressions)?
 - How is each item proven? What exact command or check proves it?
@@ -48,7 +60,9 @@ Write the answers into `.surmatch/<task>/dod.md`:
 - [ ] D3 [manual] PM signs off on the copy
 ```
 
-Put reusable knowledge in `context.md`. Put helper scripts (Python) in `scripts/` and any skill notes in `skills/`. Then run `surmatch advance`. If it lists blockers, keep grilling.
+When the project has CI, add an `[auto]` item that runs its checks locally (for example `npm run lint && npm test`), or a `[judge]` item that the CI run passes when it cannot run locally.
+
+Record the background answers in `context.md` under `## Background` (CI, conventions, environment, dependencies, people, data). Put other reusable knowledge there too. Put helper scripts (Python) in `scripts/` and any skill notes in `skills/`. Then run `surmatch advance`. If it lists blockers, keep grilling.
 
 ## Stage 2: tests (what done looks like)
 
