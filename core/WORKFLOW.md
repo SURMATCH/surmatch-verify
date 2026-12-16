@@ -11,7 +11,7 @@ Every task, in any mode, goes through four stages. The `surmatch` CLI holds the 
 
 ## Stage 1: define (grill the user)
 
-Start with `surmatch init <task>` or `surmatch init <task> --from <template>`. Run `surmatch templates` first and offer a matching template. Starter templates exist for each task type below (`bug-fix`, `refactor`, `performance`, `ui-feature`, `docs`, `research`).
+Start with `surmatch init <task>` or `surmatch init <task> --from <template>`. Run `surmatch templates` first and offer a matching template. A template holds the team's agreed rules: keep every DoD item and everything in its context.md, fill in the TODOs and add what this task needs. `surmatch confirm` refuses a DoD that dropped or retyped a template item. Starter templates exist for each task type below (`bug-fix`, `refactor`, `performance`, `ui-feature`, `docs`, `research`).
 
 **Name the task type and size first**, and say them in your first message so the user can correct them. They decide how hard to grill and what counts as proof:
 
@@ -103,4 +103,4 @@ Run `surmatch verify`. It runs every `[auto]` item.
 
 ## Autonomous mode (benchmarks, CI, triggers)
 
-When no human is present, use `surmatch init <task> --auto`. Write the DoD from the task text and grill yourself against the checklist above. Then run `surmatch advance` and `surmatch confirm --auto`. In this mode, `[manual]` items are not allowed and your `[judge]` verdicts count. The gate still applies: write tests before code.
+When no human is present, run `surmatch templates` and, if one matches, `surmatch init <task> --from <template> --auto`; otherwise `surmatch init <task> --auto`. Read the template's context.md and follow it. Write the DoD from the task text and grill yourself against the checklist above. Then run `surmatch advance` and `surmatch confirm --auto`. In this mode, `[manual]` items are not allowed and your `[judge]` verdicts count. The gate still applies: write tests before code.

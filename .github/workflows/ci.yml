@@ -30,18 +30,18 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: ubuntu-latest,    target: x86_64-unknown-linux-musl }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          # both Mac targets in one job: the org gets a single macOS runner at a time
-          - { os: macos-latest,     target: aarch64-apple-darwin x86_64-apple-darwin }
-          - { os: windows-latest,   target: x86_64-pc-windows-msvc }
+          # Linux and Mac cross-build on one Linux runner with cargo-zigbuild: no macOS queue, no apt mirror
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash } }
     steps:
       # anonymous clone: the org's Actions token is refused on checkout, and the repo is public
       - run: git clone -q https://github.com/${{ github.repository }} . && git checkout -q ${{ github.sha }}
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ startsWith(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}" }
-      - if: contains(matrix.target, 'musl')
-        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
-      - run: for t in ${{ matrix.target }}; do cargo build --release --locked --manifest-path cli/Cargo.toml --target "$t"; done
+        with: { targets: "${{ startsWith(matrix.os, 'ubuntu') && 'x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}" }
+      - if: startsWith(matrix.os, 'ubuntu')
+        run: pip install -q cargo-zigbuild
+      - run: |
+          build=build; [ "${{ matrix.os }}" = ubuntu-latest ] && build=zigbuild
+          for t in ${{ matrix.target }}; do cargo $build --release --locked --manifest-path cli/Cargo.toml --target "$t"; done

@@ -389,8 +389,19 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
         )
         .map_err(|e| e.to_string())?;
     }
-    let state =
+    let mut state =
         json!({"task": name, "stage": "define", "auto": auto, "template": from, "results": {}});
+    if from.is_some() {
+        // Remember the template's items: they are the team's agreed rules, checked at confirm.
+        let text = fs::read_to_string(dir.join("dod.md")).unwrap_or_default();
+        state["template_items"] = json!(
+            parse_dod(&text)
+                .items
+                .iter()
+                .map(|i| format!("{} {}", i.id, i.kind))
+                .collect::<Vec<_>>()
+        );
+    }
     fs::write(
         dir.join("state.json"),
         serde_json::to_string_pretty(&state).unwrap() + "\n",
@@ -568,6 +579,25 @@ fn confirm(ctx: &Ctx, auto: bool, allow: Option<String>) -> Result<String, Strin
     }
     check_dod(&t)?;
     let d = t.dod()?;
+    let have: Vec<String> = d
+        .items
+        .iter()
+        .map(|i| format!("{} {}", i.id, i.kind))
+        .collect();
+    let dropped: Vec<&str> = t.state["template_items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|i| !have.iter().any(|h| h == i))
+        .collect();
+    if !dropped.is_empty() {
+        return Err(format!(
+            "the DoD dropped or changed items from template '{}': {}. A template holds the team's agreed rules: keep its items (fill in TODOs, add more), or start without --from",
+            t.state["template"].as_str().unwrap_or(""),
+            dropped.join(", ")
+        ));
+    }
     if t.auto() && d.items.iter().any(|i| i.kind == "manual") {
         return Err("auto mode cannot have [manual] items — nobody can check them".into());
     }
