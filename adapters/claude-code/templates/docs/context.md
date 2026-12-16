@@ -9,6 +9,10 @@
 - People:
 - Data and risk:
 
+## Requirements
+
+One line per answer from the grill, in the user's words, like `- R1: ...`. Each must be named by the DoD item that proves it.
+
 ## Notes
 
 - Grill: the reader (new user, operator, contributor), what they already know, the outcome they need, and the house style.

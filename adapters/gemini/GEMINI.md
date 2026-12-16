@@ -63,7 +63,22 @@ The task itself:
 - How is each item proven? What exact command or check proves it?
 - What constraints apply: performance, security, compatibility, deadlines?
 - What is explicitly out of scope?
+
+Hidden requirements (the ones that cause rework; ask every one that fits the output):
+- **Consumer:** Who or what uses the output, with which tool and settings (Excel in another locale, a phone, a screen reader, another service)? That decides formats and encodings.
+- **Exact formats:** File and field names, headers, column order, date, number and currency formats, rounding, encoding, units, time zones.
+- **Business rules:** Limits, caps, time windows, thresholds, which statuses or records are included or left out, sort order.
+- **Failure behavior:** Retries, timeouts, duplicates, partial failure, and what the user sees when something goes wrong.
+- **UI:** Each viewport (phone and desktop) and state (loading, empty, error); what must stay visible; the exact copy of buttons, banners, prices and legal text; brand rules.
+- **Precedent:** Earlier examples of the same kind in the repo (previous reports, pages, exports, endpoints) are the house format. Match them exactly and turn the format into an `[auto]` check.
+
+Ask in rounds of at most 5 questions, each with your recommended answer, and follow up on every answer that opens a new question.
+
+**Show a sample when words are not enough.** When the output is visual or has an exact format, or an answer still leaves room for two readings, make a small sample and ask "Is this what you mean?": a wireframe or throwaway HTML prototype for UI, five real rows of an export, an example API request and response, a filled-in report, a proof of concept for a risky approach. Keep it in `.surmatch/<task>/samples/` (the gate allows it before stage 3). Once the user approves it, record it as a requirement (`- R4: matches samples/export.csv`) and prove it with a DoD item, such as an `[auto]` check that compares the output with the sample, or a `[judge]` with screenshots side by side. With no human present, show the sample to whoever answers the grill.
+
 - **Always last:** "What else must be true for you to accept this?" Ask it after the other questions, and again after each answer that adds something, until nothing new comes back. The requirements nobody thought to ask about are the ones that cause rework.
+
+Record every answer in `.surmatch/<task>/context.md` under `## Requirements`, one per line, in the user's own words: `- R1: Dates are DD.MM.YYYY`. Every requirement must be proven by at least one DoD item, which names it in brackets, like `(R1, R3)`. `surmatch confirm` refuses while any requirement is not covered.
 
 Write the answers into `.surmatch/<task>/dod.md`:
 
@@ -102,8 +117,9 @@ Work through `plan.md` in order and tick each milestone (`- [x]`) as soon as its
 Run `surmatch verify`. It runs every `[auto]` item.
 - For each `[judge]` item, record your verdict with evidence the user can check: a file path, a screenshot, a command and its output, or a cited source. "Looks good" is not evidence. `surmatch mark D2 pass --evidence "..."`. Then ask the user to accept it (`--by user`). If you cannot decide, say so and let the user decide.
 - `[manual]` items: ask the user, who runs `surmatch mark D3 pass --by user`.
+- Before reporting, read every requirement in context.md again and check the finished work against each one, not only the DoD wording.
 - Report the final `surmatch verify` output. The task is done only when it exits 0.
 
 ## Autonomous mode (benchmarks, CI, triggers)
 
-When no human is present, run `surmatch templates` and, if one matches, `surmatch init <task> --from <template> --auto`; otherwise `surmatch init <task> --auto`. Read the template's context.md and follow it. Write the DoD from the task text and grill yourself against the checklist above. Then run `surmatch advance` and `surmatch confirm --auto`. In this mode, `[manual]` items are not allowed and your `[judge]` verdicts count. The gate still applies: write tests before code.
+When no human is present, grill whoever knows the requirements instead of yourself: a product owner, an `ask` tool, an issue or ticket thread. Only answer a question yourself when nobody can. Run `surmatch templates` and, if one matches, `surmatch init <task> --from <template> --auto`; otherwise `surmatch init <task> --auto`. Read the template's context.md and follow it. Write the DoD from the task text and grill yourself against the checklist above. Then run `surmatch advance` and `surmatch confirm --auto`. In this mode, `[manual]` items are not allowed and your `[judge]` verdicts count. The gate still applies: write tests before code.

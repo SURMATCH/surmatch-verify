@@ -384,7 +384,7 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
         fs::write(
             dir.join("context.md"),
             format!(
-                "# Context: {name}\n\n## Background\n\n- CI:\n- Conventions:\n- Environment:\n- Dependencies:\n- People:\n- Data and risk:\n\n## Notes\n\nKnowledge, decisions and gotchas worth reusing.\n"
+                "# Context: {name}\n\n## Background\n\n- CI:\n- Conventions:\n- Environment:\n- Dependencies:\n- People:\n- Data and risk:\n\n## Requirements\n\nOne line per answer from the grill, in the user's words, like `- R1: Dates are DD.MM.YYYY`. Each must be named by the DoD item that proves it.\n\n## Notes\n\nKnowledge, decisions and gotchas worth reusing.\n"
             ),
         )
         .map_err(|e| e.to_string())?;
@@ -565,6 +565,32 @@ fn advance(ctx: &Ctx) -> Result<String, String> {
     Ok("stage 2 (tests): write the tests/checks that prove each DoD item. Only test files and .surmatch/ are editable.\n".into())
 }
 
+/// `- R<n>: ...` lines under `## Requirements` in context.md that no DoD item names.
+fn uncovered_requirements(dir: &Path) -> Vec<String> {
+    let ctx = fs::read_to_string(dir.join("context.md")).unwrap_or_default();
+    let dod = fs::read_to_string(dir.join("dod.md")).unwrap_or_default();
+    let named: Vec<&str> = dod.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    let mut section = "";
+    let mut out = vec![];
+    for line in ctx.lines() {
+        if let Some(h) = line.strip_prefix("## ") {
+            section = h.trim();
+        } else if section == "Requirements"
+            && let Some(id) = line
+                .trim_start()
+                .strip_prefix("- ")
+                .and_then(|l| l.split(':').next())
+            && id.len() > 1
+            && id.starts_with('R')
+            && id[1..].chars().all(|c| c.is_ascii_digit())
+            && !named.contains(&id)
+        {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
 fn confirm(ctx: &Ctx, auto: bool, allow: Option<String>) -> Result<String, String> {
     let mut t = Task::require(ctx)?;
     let relock = t.stage_idx() >= 2;
@@ -596,6 +622,13 @@ fn confirm(ctx: &Ctx, auto: bool, allow: Option<String>) -> Result<String, Strin
             "the DoD dropped or changed items from template '{}': {}. A template holds the team's agreed rules: keep its items (fill in TODOs, add more), or start without --from",
             t.state["template"].as_str().unwrap_or(""),
             dropped.join(", ")
+        ));
+    }
+    let uncovered = uncovered_requirements(&t.dir);
+    if !uncovered.is_empty() {
+        return Err(format!(
+            "requirements in context.md that no DoD item proves: {}. Name each in the DoD item that proves it, like (R1, R3), or add an item for it",
+            uncovered.join(", ")
         ));
     }
     if t.auto() && d.items.iter().any(|i| i.kind == "manual") {

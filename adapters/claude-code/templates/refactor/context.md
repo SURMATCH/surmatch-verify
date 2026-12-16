@@ -9,6 +9,10 @@
 - People:
 - Data and risk:
 
+## Requirements
+
+One line per answer from the grill, in the user's words, like `- R1: ...`. Each must be named by the DoD item that proves it.
+
 ## Notes
 
 - Tests are locked at confirm, so a refactor that needs a test edit shows up in verify: ask the user to re-confirm only if the test was testing internals.
