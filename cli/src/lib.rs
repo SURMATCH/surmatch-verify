@@ -313,7 +313,13 @@ pub fn run(args: &[String], ctx: &Ctx) -> Out {
             .map(|s| s.to_string())
     };
     let r = match a.first().copied() {
-        Some("init") => init(ctx, a.get(1).copied(), opt("--from"), flag("--auto")),
+        Some("init") => init(
+            ctx,
+            a.get(1).copied(),
+            opt("--from"),
+            flag("--auto"),
+            flag("--no-template"),
+        ),
         Some("status") => status(ctx, flag("--json"), flag("--line")),
         Some("advance") => advance(ctx),
         Some("confirm") => confirm(ctx, flag("--auto"), opt("--allow-passing")),
@@ -343,7 +349,7 @@ pub fn run(args: &[String], ctx: &Ctx) -> Out {
 }
 
 pub const USAGE: &str = "usage: surmatch <command>
-  init <task> [--from <template>] [--auto]   start a task at stage 1 (define)
+  init <task> [--from <template>|--no-template] [--auto]   start a task at stage 1 (define)
   status [--json | --line]                   show stage, DoD items and blockers
   watch                                      live one-line progress (for a split pane)
   advance                                    stage 1 → 2 once the DoD is complete
@@ -355,10 +361,38 @@ pub const USAGE: &str = "usage: surmatch <command>
   templates                                  list saved templates
 ";
 
-fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Result<String, String> {
+fn init(
+    ctx: &Ctx,
+    name: Option<&str>,
+    from: Option<String>,
+    auto: bool,
+    no_template: bool,
+) -> Result<String, String> {
     let name = name
         .filter(|n| valid_name(n))
         .ok_or("task name required (letters, digits, - or _)")?;
+    // Agents skip `surmatch templates`; autonomous ones must choose, people get a hint below.
+    let saved: Vec<String> = match &from {
+        Some(_) => vec![],
+        None => {
+            let mut v: Vec<String> = fs::read_dir(ctx.home.join("templates"))
+                .map(|d| {
+                    d.flatten()
+                        .filter(|e| e.path().is_dir())
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            v.sort();
+            v
+        }
+    };
+    if auto && !no_template && !saved.is_empty() {
+        return Err(format!(
+            "saved templates exist: {}. A template holds the team's agreed rules: start from one with `--from <name>`, or pass --no-template if none fits this task",
+            saved.join(", ")
+        ));
+    }
     let root = find_root(ctx).unwrap_or_else(|| ctx.cwd.clone());
     let dir = root.join(".surmatch").join(name);
     if dir.exists() {
@@ -408,19 +442,7 @@ fn init(ctx: &Ctx, name: Option<&str>, from: Option<String>, auto: bool) -> Resu
     )
     .map_err(|e| e.to_string())?;
     fs::write(root.join(".surmatch/current"), name).map_err(|e| e.to_string())?;
-    // Agents skip `surmatch templates`, so say it where they look: in init's own output.
-    let saved: Vec<String> = match &from {
-        Some(_) => vec![],
-        None => fs::read_dir(ctx.home.join("templates"))
-            .map(|d| {
-                d.flatten()
-                    .filter(|e| e.path().is_dir())
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default(),
-    };
-    let hint = if saved.is_empty() {
+    let hint = if saved.is_empty() || no_template {
         String::new()
     } else {
         format!(
