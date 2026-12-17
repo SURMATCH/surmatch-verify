@@ -389,8 +389,12 @@ fn init(
     };
     if auto && !no_template && !saved.is_empty() {
         return Err(format!(
-            "saved templates exist: {}. A template holds the team's agreed rules: start from one with `--from <name>`, or pass --no-template if none fits this task",
-            saved.join(", ")
+            "saved templates exist:\n{}\nA template holds the team's agreed rules: start from the one that fits with `--from <name>`; pass --no-template only if none fits this task",
+            saved
+                .iter()
+                .map(|n| format!("  {}", template_line(ctx, n)))
+                .collect::<Vec<_>>()
+                .join("\n")
         ));
     }
     let root = find_root(ctx).unwrap_or_else(|| ctx.cwd.clone());
@@ -1065,6 +1069,29 @@ fn templates(ctx: &Ctx) -> Result<String, String> {
     Ok(if names.is_empty() {
         "no templates yet — `surmatch save-template <name>` after a confirmed task\n".into()
     } else {
-        names.join("\n") + "\n"
+        names
+            .iter()
+            .map(|n| template_line(ctx, n))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
     })
+}
+
+/// `name — <the template's task, first sentence>`: enough to tell whether it fits.
+fn template_line(ctx: &Ctx, name: &str) -> String {
+    let text = fs::read_to_string(ctx.home.join("templates").join(name).join("dod.md"))
+        .unwrap_or_default();
+    let task = parse_dod(&text).task;
+    let first = task
+        .split(". ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('.');
+    if first.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} — {first}")
+    }
 }
