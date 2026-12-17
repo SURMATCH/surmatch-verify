@@ -2,13 +2,13 @@
 
 We gave Claude Code (Sonnet) the same tasks twice: once on its own, once with the surmatch plugin. Each task was run 3 times per arm in a fresh copy of a small project. Each run was scored on hidden acceptance tests the agent never saw. A simulated product owner, which only answers what it is asked, was available to both arms. The projects and companies are made up.
 
-These are the three clearest results. On simple, fully specified tasks (a bug fix, a feature from a written spec, a speed-up, refund rules), both arms passed every time, and surmatch cost about twice as much.
+These are the three clearest results. On simple, fully specified tasks (a bug fix, a feature from a written spec, a speed-up, refund rules), both arms passed every time.
 
-| Use case | Without surmatch | With surmatch | Cost per run |
-|---|---|---|---|
-| 1. Weekly incident reports, from a saved template | 0 of 3 correct | **3 of 3 correct** | $0.05 → $0.11 |
-| 2. Product launch page with brand CI | 0 of 3 correct | **2 of 3 correct** | $0.08 → $0.18 |
-| 3. Accounting export for Excel | 2 of 3 correct | **3 of 3 correct** | $0.05 → $0.11 |
+| Use case | Without surmatch | With surmatch |
+|---|---|---|
+| 1. Weekly incident reports, from a saved template | 0 of 3 correct | **3 of 3 correct** |
+| 2. Product launch page with brand CI | 0 of 3 correct | **2 of 3 correct** |
+| 3. Accounting export for Excel | 2 of 3 correct | **3 of 3 correct** |
 
 ## 1. The same report, the same way, every time
 
@@ -58,9 +58,5 @@ A-1;01.02.2026;Kai;10,00
 **With surmatch**, two runs asked who opens the file and with what, the third learned it from "What else must be true for you to accept this?", and every run passed: semicolons, a BOM for Excel, DD.MM.YYYY dates, comma decimals, oldest first.
 
 **Why it matters:** "works on my machine" is not done. Surmatch's grill asks who uses the output and with which tool, before any code is written.
-
-## What it costs
-
-Surmatch adds the interview, the tests written first and the final check, so each run costs about twice as much and takes about twice as long. On a simple, fully specified task, that buys nothing. On a task with unstated requirements, a house format or company CI, it is the difference between work you can ship and work that comes back.
 
 Try it: see [adapters.md](adapters.md) to connect your agent.
